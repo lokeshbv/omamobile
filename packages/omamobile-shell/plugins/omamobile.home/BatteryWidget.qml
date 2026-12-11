@@ -16,8 +16,10 @@ Item {
   readonly property var battery: UPower.displayDevice
   readonly property bool present: !!battery && battery.isPresent === true
   readonly property int percent: present ? Math.round(battery.percentage * 100) : -1
-  readonly property bool charging: present && battery.state === UPowerDeviceState.Charging
-  readonly property bool discharging: present && battery.state === UPowerDeviceState.Discharging
+  // As in the bar: discharging with line power online is the gauge's
+  // current sign (negative while charging), not a drain on battery.
+  readonly property bool charging: present && (battery.state === UPowerDeviceState.Charging || (battery.state === UPowerDeviceState.Discharging && !UPower.onBattery))
+  readonly property bool discharging: present && battery.state === UPowerDeviceState.Discharging && UPower.onBattery
   readonly property bool full: present && battery.state === UPowerDeviceState.FullyCharged
   readonly property real seconds: charging ? battery.timeToFull : discharging ? battery.timeToEmpty : 0
 

@@ -31,12 +31,13 @@ const homeDischarging = binding(home, 'discharging')
 const homeSeconds = binding(home, 'seconds')
 const homeDetail = capture(home, /readonly property string detail: ([\s\S]*?)\n\n/, 'battery detail')
 const duration = capture(home, /(function duration\(s\) \{[\s\S]*?\n  \})/, 'duration')
+const quickCharging = binding(quick, 'charging')
 const quickText = capture(quick, /text: (root\.hasBattery\s*\n\s*\?[^\n]+\n\s*: "")/, 'quick settings battery text')
 
-function state(state, present = true) {
+function state(state, present = true, onBattery = false) {
   const battery = present ? { state, percentage: .5, timeToFull: 3600, timeToEmpty: 7200 } : null
   // External power can be present even when the device does not report charging.
-  const ctx = { battery, present, hasBattery: present, UPowerDeviceState: S, UPower: { onBattery: false } }
+  const ctx = { battery, present, hasBattery: present, UPowerDeviceState: S, UPower: { onBattery } }
   ctx.charging = evaluate(homeCharging, ctx)
   ctx.discharging = evaluate(homeDischarging, ctx)
   ctx.full = present && state === S.FullyCharged
@@ -45,7 +46,8 @@ function state(state, present = true) {
   return {
     homeCharging: ctx.charging,
     barCharging: evaluate(barCharging, ctx),
-    text: evaluate(quickText, { ...ctx, root: { hasBattery: present, battery } }),
+    quickCharging: evaluate(quickCharging, ctx),
+    text: evaluate(quickText, { ...ctx, root: { hasBattery: present, battery, charging: evaluate(quickCharging, ctx) } }),
     detail: evaluate(homeDetail, ctx),
   }
 }
@@ -62,7 +64,20 @@ assert.strictEqual(state(S.Charging).detail, 'Full in 1 h 0 min')
 assert.strictEqual(state(S.Charging).homeCharging, true)
 assert.strictEqual(state(S.Charging).text, '󰂄 50%')
 assert.strictEqual(state(S.Charging).barCharging, true)
-assert.strictEqual(state(S.Discharging).detail, '2 h 0 min left')
+assert.strictEqual(state(S.Discharging, true, true).detail, '2 h 0 min left')
+assert.strictEqual(state(S.Discharging, true, true).homeCharging, false)
+assert.strictEqual(state(S.Discharging, true, true).barCharging, false)
+assert.strictEqual(state(S.Discharging, true, true).quickCharging, false)
+assert.strictEqual(state(S.Discharging, true, true).text, '󰁹 50%')
+// Tissot's qcom_fg: current_now is negative while charging, so UPower
+// (axp20x quirk in up-device-supply-battery.c) reports discharging even
+// with the charger online. Every surface must still show the bolt, as
+// the lock screen (LockBattery.js, sysfs-first) does.
+const tissot = state(S.Discharging, true, false)
+assert.strictEqual(tissot.homeCharging, true, 'discharging + line power must charge in home')
+assert.strictEqual(tissot.barCharging, true, 'discharging + line power must charge in the bar')
+assert.strictEqual(tissot.quickCharging, true, 'discharging + line power must charge in quick settings')
+assert.strictEqual(tissot.text, '󰂄 50%')
 assert.strictEqual(state(S.Unknown, false).detail, 'No battery')
 assert.strictEqual(state(S.Unknown, false).text, '')
 console.log('ok - explicit battery states in home, bar and quick settings')

@@ -659,6 +659,9 @@ Item {
 
   readonly property var battery: UPower.displayDevice
   readonly property bool hasBattery: !!battery && battery.isPresent === true
+  // As in the bar: a discharging reading with line power online is the
+  // gauge's current sign, not a drain; the charger being online wins.
+  readonly property bool charging: hasBattery && (battery.state === UPowerDeviceState.Charging || (battery.state === UPowerDeviceState.Discharging && !UPower.onBattery))
 
   // ---------------------------------------------------------------- Wi-Fi
 
@@ -1610,7 +1613,7 @@ Item {
               anchors.verticalCenter: parent.verticalCenter
               textFormat: Text.PlainText
               text: root.hasBattery
-                ? (root.battery.state === UPowerDeviceState.Charging ? "󰂄 " : "󰁹 ") + Math.round(root.battery.percentage * 100) + "%"
+                ? (root.charging ? "󰂄 " : "󰁹 ") + Math.round(root.battery.percentage * 100) + "%"
                 : ""
               color: root.foreground
               font.family: Style.font.family

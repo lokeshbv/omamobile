@@ -258,7 +258,10 @@ Item {
   readonly property var battery: UPower.displayDevice
   readonly property bool hasBattery: !!battery && battery.isPresent === true
   readonly property int batteryPercent: hasBattery ? Math.round(battery.percentage * 100) : -1
-  readonly property bool charging: hasBattery && battery.state === UPowerDeviceState.Charging
+  // A discharging reading while line power is online is the gauge's current
+  // sign (negative while charging reads as discharging in UPower): trust
+  // the charger, as the lock screen and Omarchy's power panel already do.
+  readonly property bool charging: hasBattery && (battery.state === UPowerDeviceState.Charging || (battery.state === UPowerDeviceState.Discharging && !UPower.onBattery))
 
   // ------------------------------------------------- Omarchy's power panel
   // A tap on the battery opens Omarchy's own power panel (plugins/panels/power,
