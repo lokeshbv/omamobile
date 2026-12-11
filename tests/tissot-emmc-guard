@@ -1,0 +1,68 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: MIT
+# Exercise the Tissot-specific eMMC allowlist against fake sysfs only.
+set -euo pipefail
+cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.."
+tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
+B=$tmp/b
+mkdir -p "$B"/{dev,etc,proc,run,sys/block/mmcblk0}
+awk '/^ufs_ro_log\(\) \{/ {on = 1} /^ufs_ro_pass$/ {exit} on' initramfs/init > "$tmp/guard.sh"
+sed -e "s|> /dev/kmsg|>> /dev/kmsg|g" \
+  -e "s|/sys/block/|$B/sys/block/|g" -e "s|/dev/|$B/dev/|g" \
+  -e "s|/run/|$B/run/|g" -e "s|/etc/omamobile-|$B/etc/omamobile-|g" \
+  -e "s|/proc/|$B/proc/|g" -e 's/\[ -b /[ -e /g' \
+  "$tmp/guard.sh" > "$tmp/guard-test.sh"
+mkdir -p "$tmp/bin"
+cat > "$tmp/bin/blockdev" <<EOF
+#!/bin/sh
+[ "\$1" = --setro ] || exit 1
+n=\${2##*/}
+for f in $B/sys/block/\$n/ro $B/sys/block/*/\$n/ro; do [ -f "\$f" ] && echo 1 > "\$f"; done
+EOF
+chmod +x "$tmp/bin/blockdev"
+
+parts="mmcblk0p22:boot_a mmcblk0p23:boot_b mmcblk0p27:persist mmcblk0p49:userdata"
+hardware="mmcblk0boot0 mmcblk0boot1"
+setup() {
+  rm -rf "$B"; mkdir -p "$B"/{dev,etc,proc,run,sys/block/mmcblk0}
+  : > "$B/dev/kmsg"
+  : > "$B/etc/omamobile-ufs-rw"
+  echo userdata > "$B/etc/omamobile-emmc-rw"
+  echo omamobile-root > "$B/etc/omamobile-root-label"
+  echo persistent-development > "$B/etc/omamobile-root-mode"
+  echo 0 > "$B/sys/block/mmcblk0/ro"; : > "$B/dev/mmcblk0"
+  for entry in $parts; do
+    name=${entry%%:*}; part=${entry#*:}
+    mkdir -p "$B/sys/block/mmcblk0/$name"
+    printf 'PARTNAME=%s\n' "$part" > "$B/sys/block/mmcblk0/$name/uevent"
+    echo 0 > "$B/sys/block/mmcblk0/$name/ro"; : > "$B/dev/$name"
+  done
+  for name in $hardware; do
+    mkdir -p "$B/sys/block/$name"
+    echo 0 > "$B/sys/block/$name/ro"; : > "$B/dev/$name"
+  done
+}
+run_guard() { PATH="$tmp/bin:$PATH" sh -c ". '$tmp/guard-test.sh'; ufs_ro_pass; ufs_unguarded"; }
+setup
+[[ -z $(run_guard) ]] || { echo "unexpected writable device outside allowlist: $(run_guard)" >&2; exit 1; }
+[[ ! -e $B/dev/mmcblk0 ]] || { echo 'whole-disk eMMC node remains available' >&2; exit 1; }
+for entry in $parts; do
+  name=${entry%%:*}; part=${entry#*:}
+  ro=$(cat "$B/sys/block/mmcblk0/$name/ro")
+  if [[ $part == userdata ]]; then [[ $ro == 0 ]] || exit 1
+  else [[ $ro == 1 ]] || { echo "$name ($part) is writable" >&2; exit 1; }; fi
+done
+for name in $hardware; do [[ $(cat "$B/sys/block/$name/ro") == 1 ]] || exit 1; done
+echo 'ok - eMMC allowlist leaves userdata writable and protects boot_a, boot_b, persist and hardware boot areas'
+
+setup
+printf 'userdata persist\n' > "$B/etc/omamobile-emmc-rw"
+[[ -z $(run_guard) ]] || { echo 'malformed allowlist opened a device' >&2; exit 1; }
+[[ $(cat "$B/sys/block/mmcblk0/ro") == 1 && -e $B/dev/mmcblk0 ]] || exit 1
+echo 'ok - malformed eMMC allowlist fails closed'
+
+setup
+echo '172.16.42.2:/srv/nfs/tissot' > "$B/etc/omamobile-nfsroot"
+[[ -z $(run_guard) ]] || { echo 'NFS root mode opened an eMMC device' >&2; exit 1; }
+[[ $(cat "$B/sys/block/mmcblk0/ro") == 1 && -e $B/dev/mmcblk0 ]] || exit 1
+echo 'ok - NFS root keeps the eMMC fully read-only'

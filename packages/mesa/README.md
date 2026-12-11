@@ -27,13 +27,13 @@ driver bails out on an unknown model, and PanVK returns
 - The patches above.
 - `arch=(aarch64)`.
 - Only drivers this phone can use:
-  - Gallium `panfrost` (which brings `kmsro`), `llvmpipe`, `softpipe` and `zink`.
+  - Gallium `panfrost` (which brings `kmsro`), `freedreno` (Adreno), `llvmpipe`, `softpipe` and `zink`.
   - Vulkan `panfrost` (PanVK).
   - The `device-select` and `anti-lag` layers.
 - Only three split packages: `mesa`, `vulkan-panfrost` and
   `vulkan-mesa-implicit-layers` (which `vulkan-panfrost` depends on).
-- `pkgrel=1.4`. makepkg only accepts `integer[.integer]`, so the Omamobile
-  marker is in Mesa's version string instead: `26.2.4-arch1.1.4.omamobile4`.
+- `pkgrel=1.5`. makepkg only accepts `integer[.integer]`, so the Omamobile
+  marker is in Mesa's version string instead: `26.2.4-arch1.1.5.omamobile5`.
   That string shows up in `GL_VERSION` and in the `libgallium-*.so` file name.
 
 The other ALARM split packages (`vulkan-swrast`, `opencl-mesa` and so on)

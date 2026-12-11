@@ -1,0 +1,114 @@
+#!/bin/bash
+# SPDX-License-Identifier: MIT
+set -euo pipefail
+cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.."
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+
+./build "$tmp/build"
+OMAMOBILE_TISSOT_BLOBS=none ./install "$tmp/root" "$tmp/build"
+
+[[ -x $tmp/root/usr/bin/reboot-to ]]
+[[ -x $tmp/root/usr/bin/omamobile-setup-system ]]
+[[ -x $tmp/root/usr/bin/omamobile-rmtfs-links ]]
+[[ -x $tmp/root/usr/bin/omamobile-tissot-wifi-nv ]]
+[[ -x $tmp/root/usr/bin/omamobile-tissot-peripherals ]]
+[[ -f $tmp/root/usr/lib/udev/rules.d/10-omamobile-storage.rules ]]
+[[ -f $tmp/root/usr/lib/udev/rules.d/20-omamobile-tissot-hardware.rules ]]
+[[ -f $tmp/root/usr/lib/modprobe.d/omamobile-tissot-timing.conf ]]
+[[ -f $tmp/root/usr/lib/systemd/network/20-usb-gadget.network ]]
+[[ -f $tmp/root/usr/lib/systemd/logind.conf.d/10-omamobile-power-key.conf ]]
+[[ -f $tmp/root/usr/lib/systemd/sleep.conf.d/10-omamobile.conf ]]
+[[ -f $tmp/root/usr/lib/systemd/system.conf.d/10-omamobile-watchdog.conf ]]
+[[ -f $tmp/root/usr/lib/systemd/system/omamobile-tissot-rmtfs-links.service ]]
+[[ -f $tmp/root/usr/lib/systemd/system/omamobile-tissot-wifi-nv.service ]]
+[[ -f $tmp/root/usr/lib/systemd/system/omamobile-tissot-peripherals.service ]]
+[[ -f $tmp/root/usr/lib/systemd/system/omamobile-clear-boot-pending.service ]]
+[[ -f $tmp/root/usr/lib/systemd/system/rmtfs.service.d/10-omamobile-tissot-ro.conf ]]
+[[ -L $tmp/root/usr/lib/systemd/system/multi-user.target.wants/omamobile-tissot-rmtfs-links.service ]]
+[[ -L $tmp/root/usr/lib/systemd/system/multi-user.target.wants/omamobile-tissot-wifi-nv.service ]]
+[[ -L $tmp/root/usr/lib/systemd/system/multi-user.target.wants/omamobile-tissot-peripherals.service ]]
+[[ -L $tmp/root/usr/lib/systemd/system/multi-user.target.wants/omamobile-clear-boot-pending.service ]]
+[[ -L $tmp/root/usr/lib/systemd/system/multi-user.target.wants/rmtfs.service ]]
+[[ -L $tmp/root/usr/lib/systemd/system/multi-user.target.wants/pd-mapper.service ]]
+[[ -L $tmp/root/usr/lib/systemd/system/multi-user.target.wants/tqftpserv.service ]]
+[[ -L $tmp/root/usr/lib/firmware/wlan/prima/WCNSS_qcom_wlan_nv.bin ]]
+[[ $(readlink "$tmp/root/usr/lib/firmware/wlan/prima/WCNSS_qcom_wlan_nv.bin") == /run/omamobile/WCNSS_qcom_wlan_nv.bin ]]
+[[ -L $tmp/root/etc/systemd/system/systemd-firstboot.service ]]
+grep -q 'KeepConfiguration=yes' "$tmp/root/usr/lib/systemd/network/20-usb-gadget.network"
+
+if [[ -f ../../device/tissot/device.conf ]]; then
+  cmp -s device.conf ../../device/tissot/device.conf || { echo "not ok - device.conf drifted from descriptor" >&2; exit 1; }
+fi
+grep -q '^PACKAGE=omamobile-device-tissot$' "$tmp/root/usr/share/omamobile/device.conf"
+
+# Verify storage udev rule invariants (eMMC + RPMB + non-userdata protection)
+srule="$tmp/root/usr/lib/udev/rules.d/10-omamobile-storage.rules"
+grep -q 'KERNEL=="mmcblk\[0-9\]".*MODE="0000"' "$srule"
+grep -q 'KERNEL=="mmcblk\[0-9\]boot\[01\]".*MODE="0000"' "$srule"
+grep -q 'KERNEL=="mmcblk\[0-9\]gp\[0-3\]".*MODE="0000"' "$srule"
+grep -q 'SUBSYSTEM=="mmc_rpmb".*MODE="0000"' "$srule"
+grep -q 'ENV{ID_PART_ENTRY_NAME}!="userdata".*ENV{UDISKS_IGNORE}="1"' "$srule"
+
+# Verify omamobile-rmtfs-links refuses ro!=1 and links ro==1 PARTNAME partitions
+mkdir -p "$tmp/sys/class/block/mmcblk0p14" "$tmp/sys/class/block/mmcblk0p15" \
+  "$tmp/sys/class/block/mmcblk0p17" "$tmp/sys/class/block/mmcblk0p51" \
+  "$tmp/dev" "$tmp/rmtfs"
+: > "$tmp/dev/mmcblk0p14"
+: > "$tmp/dev/mmcblk0p15"
+: > "$tmp/dev/mmcblk0p17"
+: > "$tmp/dev/mmcblk0p51"
+printf 'PARTNAME=modemst1\n' > "$tmp/sys/class/block/mmcblk0p14/uevent"
+printf 'PARTNAME=modemst2\n' > "$tmp/sys/class/block/mmcblk0p15/uevent"
+printf 'PARTNAME=fsg\n' > "$tmp/sys/class/block/mmcblk0p17/uevent"
+printf 'PARTNAME=userdata\n' > "$tmp/sys/class/block/mmcblk0p51/uevent"
+echo 1 > "$tmp/sys/class/block/mmcblk0p14/ro"
+echo 1 > "$tmp/sys/class/block/mmcblk0p15/ro"
+echo 0 > "$tmp/sys/class/block/mmcblk0p17/ro"
+echo 0 > "$tmp/sys/class/block/mmcblk0p51/ro"
+
+OMAMOBILE_SYS_BLOCK="$tmp/sys/class/block" \
+OMAMOBILE_DEV_DIR="$tmp/dev" \
+OMAMOBILE_RMTFS_DIR="$tmp/rmtfs" \
+  "$tmp/root/usr/bin/omamobile-rmtfs-links" 2>/dev/null
+
+[[ -L $tmp/rmtfs/modemst1 && $(readlink "$tmp/rmtfs/modemst1") == "$tmp/dev/mmcblk0p14" ]]
+[[ -L $tmp/rmtfs/modemst2 && $(readlink "$tmp/rmtfs/modemst2") == "$tmp/dev/mmcblk0p15" ]]
+[[ ! -e $tmp/rmtfs/fsg ]]
+[[ ! -e $tmp/rmtfs/userdata ]]
+
+# Exercise omamobile-tissot-wifi-nv staging (and refusal when ro!=1)
+mkdir -p "$tmp/persist-src"
+printf 'mock-nv' > "$tmp/persist-src/WCNSS_qcom_wlan_nv.bin"
+OMAMOBILE_PERSIST_DIR="$tmp/persist-src" \
+OMAMOBILE_WIFI_NV_OUT="$tmp/run/omamobile/WCNSS_qcom_wlan_nv.bin" \
+  "$tmp/root/usr/bin/omamobile-tissot-wifi-nv"
+cmp -s "$tmp/persist-src/WCNSS_qcom_wlan_nv.bin" "$tmp/run/omamobile/WCNSS_qcom_wlan_nv.bin"
+
+mkdir -p "$tmp/sys/class/block/mmcblk0p27"
+: > "$tmp/dev/mmcblk0p27"
+printf 'PARTNAME=persist\n' > "$tmp/sys/class/block/mmcblk0p27/uevent"
+echo 0 > "$tmp/sys/class/block/mmcblk0p27/ro"
+if OMAMOBILE_SYS_BLOCK="$tmp/sys/class/block" OMAMOBILE_DEV_DIR="$tmp/dev" \
+  OMAMOBILE_WIFI_NV_OUT="$tmp/run/omamobile/refused.bin" \
+  "$tmp/root/usr/bin/omamobile-tissot-wifi-nv" 2>/dev/null; then
+  echo "not ok - wifi-nv should refuse ro!=1 persist" >&2; exit 1
+fi
+
+# If extracted local blobs are present on this workstation, verify full 52-blob staging too
+blobs_dir=${TISSOT_BLOBS_DIR:-${HOME:-/root}/android/reference/tissot-blobs}
+if [[ -f $blobs_dir/modem/wcnss.mdt && -f $blobs_dir/firmware/a506_zap.mdt ]]; then
+  TISSOT_BLOBS_DIR="$blobs_dir" OMAMOBILE_TISSOT_BLOBS=require ./install "$tmp/root-blobs" "$tmp/build"
+  fw="$tmp/root-blobs/usr/lib/firmware"
+  [[ -f $fw/qcom/msm8953/xiaomi/tissot/wcnss.mdt ]]
+  [[ -f $fw/qcom/msm8953/xiaomi/tissot/modem.mdt ]]
+  [[ -f $fw/qcom/msm8953/xiaomi/tissot/adsp.mdt ]]
+  [[ -f $fw/qcom/msm8953/xiaomi/tissot/venus.mdt ]]
+  [[ -f $fw/qcom/msm8953/xiaomi/tissot/mba.mbn ]]
+  [[ -f $fw/qcom/a530_pfp.fw ]]
+  [[ -f $fw/qcom/a530_pm4.fw ]]
+  [[ -L $fw/qcom/a506_zap.mdt ]]
+  [[ -f $fw/wlan/prima/WCNSS_qcom_cfg.ini ]]
+fi
+
+echo "ok - omamobile-device-tissot package staging"
