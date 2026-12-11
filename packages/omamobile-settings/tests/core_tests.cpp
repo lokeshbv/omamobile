@@ -23,6 +23,7 @@ private slots:
         QVERIFY(m_stubs.isValid());
         const QMap<QString, QByteArray> answers{{"on", R"({"available":true,"limit":90})"}, {"off", R"({"available":false})"}};
         const QMap<QString, QByteArray> batteryAnswers{{"on", R"({"available":true,"percent":73,"status":"Discharging","voltage_v":3.9,"temp_c":25.0})"}, {"off", R"({"available":false})"}};
+        const QMap<QString, QByteArray> sshAnswers{{"on", R"({"available":true,"usb":true,"wifi":false,"sshd":"active"})"}, {"off", R"({"available":false,"usb":false,"wifi":false,"sshd":"missing"})"}};
         for (auto it = answers.begin(); it != answers.end(); ++it) {
             QVERIFY(QDir(m_stubs.path()).mkpath(it.key()));
             QFile f(stubs(it.key()) + "/charge.sh");
@@ -31,13 +32,16 @@ private slots:
             QFile b(stubs(it.key()) + "/battery.sh");
             QVERIFY(b.open(QIODevice::WriteOnly));
             b.write("printf '%s\\n' '" + batteryAnswers[it.key()] + "'\n");
+            QFile s(stubs(it.key()) + "/ssh.sh");
+            QVERIFY(s.open(QIODevice::WriteOnly));
+            s.write("printf '%s\\n' '" + sshAnswers[it.key()] + "'\n");
         }
     }
-    void probeShowsTheBatteryRowOnlyWhenTheBackendSaysAvailable() {
+    void probeShowsConditionalRowsOnlyWhenTheirBackendsSayAvailable() {
         Backend on;
         on.setBackendDir(stubs("on"));
         QCOMPARE(on.rows().size(), 2);
-        QTRY_COMPARE(on.rows().size(), 3);
+        QTRY_COMPARE(on.rows().size(), 4); // Display, Battery, SSH access and About
         Backend off;
         off.setBackendDir(stubs("off"));
         off.setToolAvailable("battery", true);
@@ -84,7 +88,7 @@ private slots:
         QCOMPARE(backend.rows().size(), 1);
         QCOMPARE(backend.rows().first().toMap()["id"].toString(), QString("battery"));
     }
-    void runnerKnowsChargeAndBatteryAndRejectsOthers() {
+    void runnerKnowsChargeBatteryAndSshAndRejectsOthers() {
         ActionRunner runner;
         runner.setBackendDir(stubs("off"));
         QSignalSpy done(&runner, &ActionRunner::finished);
@@ -92,7 +96,8 @@ private slots:
         const int badArg = runner.run("charge", {"set", "limit", "80;x"});
         const int charge = runner.run("charge", {"get"});
         const int battery = runner.run("battery", {"get"});
-        QTRY_COMPARE(done.count(), 4);
+        const int ssh = runner.run("ssh", {"get"});
+        QTRY_COMPARE(done.count(), 5);
         QMap<int, QString> errors;
         QMap<int, QVariantMap> answers;
         for (const auto &call : done) {
@@ -106,6 +111,8 @@ private slots:
         QCOMPARE(answers[charge].value("available"), QVariant(false));
         QCOMPARE(errors[battery], QString());
         QCOMPARE(answers[battery].value("available"), QVariant(false));
+        QCOMPARE(errors[ssh], QString());
+        QCOMPARE(answers[ssh].value("available"), QVariant(false));
     }
     void batteryPageLoadsAndShowsTheBackendAnswer_data() {
         QTest::addColumn<QString>("stub");
@@ -155,6 +162,64 @@ private slots:
         QVERIFY(!page->property("batteryAvailable").toBool());
         QCOMPARE(page->property("percent").toInt(), -1);
         QCOMPARE(page->property("status").toString(), QString("No battery driver detected — charge level unavailable"));
+    }
+    void sshPageGoesBackToRoot() {
+        Backend backend;
+        backend.setBackendDir(stubs("off"));
+        QVERIFY(backend.navigate("ssh"));
+        QCOMPARE(backend.page(), QString("ssh"));
+        backend.back();
+        QCOMPARE(backend.page(), QString("root"));
+    }
+    void sshPageLoadsAndShowsTheBackendAnswer_data() {
+        QTest::addColumn<QString>("stub");
+        QTest::newRow("available") << "on";
+        QTest::newRow("not available") << "off";
+    }
+    void sshPageLoadsAndShowsTheBackendAnswer() {
+        QFETCH(QString, stub);
+        ActionRunner runner;
+        runner.setBackendDir(stubs(stub));
+        Backend backend; // outlives the engine: the style singleton reads it until the engine goes
+        backend.setBackendDir(stubs(stub));
+        QQmlEngine engine;
+        engine.rootContext()->setContextProperty("backend", &backend);
+        engine.rootContext()->setContextProperty("actions", &runner);
+        QQmlComponent component(&engine, QUrl("qrc:/SshPage.qml"));
+        std::unique_ptr<QObject> page(component.create());
+        QVERIFY2(page, qPrintable(component.errorString()));
+        // the page runs `ssh get` through the runner and leaves "busy" with the stub's answer
+        QTRY_VERIFY(!page->property("busy").toBool());
+        if (stub == "on") {
+            QVERIFY(page->property("available").toBool());
+            QVERIFY(page->property("usb").toBool());
+            QVERIFY(!page->property("wifi").toBool());
+            QCOMPARE(page->property("sshd").toString(), QString("active"));
+        } else {
+            QVERIFY(!page->property("available").toBool());
+            QCOMPARE(page->property("sshd").toString(), QString("missing"));
+            QCOMPARE(page->property("status").toString(), QString("SSH is unavailable on this phone."));
+            // an unavailable page does not arm or run the toggle
+            QVERIFY(QMetaObject::invokeMethod(page.get(), "toggle"));
+            QVERIFY(!page->property("confirmPending").toBool());
+            QVERIFY(!page->property("busy").toBool());
+        }
+        QMetaObject::invokeMethod(page.get(), "apply", QVariant(QVariantMap{{"available", true}, {"usb", true}, {"wifi", false}, {"sshd", QStringLiteral("active")}}));
+        QVERIFY(page->property("available").toBool());
+        QVERIFY(!page->property("confirmPending").toBool());
+        // two taps: the first only arms the confirmation, the second runs the backend
+        QVERIFY(QMetaObject::invokeMethod(page.get(), "toggle"));
+        QVERIFY(page->property("confirmPending").toBool());
+        QVERIFY(!page->property("busy").toBool());
+        QVERIFY(QMetaObject::invokeMethod(page.get(), "toggle"));
+        QTRY_VERIFY(!page->property("busy").toBool());
+        QVERIFY(!page->property("confirmPending").toBool());
+        QMetaObject::invokeMethod(page.get(), "apply", QVariant(QVariantMap{{"available", true}, {"usb", false}, {"wifi", true}, {"sshd", QStringLiteral("active")}}));
+        QVERIFY(page->property("wifi").toBool());
+        QVERIFY(!page->property("usb").toBool());
+        QMetaObject::invokeMethod(page.get(), "apply", QVariant(QVariantMap{{"error", QStringLiteral("could not change SSH over Wi-Fi")}}));
+        QCOMPARE(page->property("status").toString(), QString("could not change SSH over Wi-Fi"));
+        QVERIFY(!page->property("confirmPending").toBool());
     }
     void searchHasOnlyImplementedRoutesAndBackClearsIt() {
         Backend backend;
@@ -317,8 +382,9 @@ private slots:
 
     }
 private:
-    // Stand-ins for backends/charge.sh and backends/battery.sh, so no test reads the backend installed on
-    // the host: "on" answers like a phone with a battery and a declared charge limit, "off" like any other.
+    // Stand-ins for backends/charge.sh, backends/battery.sh and backends/ssh.sh, so no test reads the
+    // backend installed on the host: "on" answers like a phone with a battery, a declared charge limit
+    // and ufw/sshd present, "off" like any other.
     QString stubs(const QString &name) const { return m_stubs.filePath(name); }
     QTemporaryDir m_stubs;
 };

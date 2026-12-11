@@ -18,6 +18,14 @@
         "requires": "battery"
       },
       {
+        "id": "ssh",
+        "title": "SSH access",
+        "detail": "SSH over USB and Wi-Fi",
+        "icon": "ssh",
+        "page": "ssh",
+        "requires": "ssh"
+      },
+      {
         "id": "about",
         "title": "About this device",
         "detail": "System, software and storage",
@@ -36,6 +44,10 @@
   },
   "battery": {
     "title": "Battery",
+    "rows": []
+  },
+  "ssh": {
+    "title": "SSH access",
     "rows": []
   }
 }

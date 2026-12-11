@@ -1,0 +1,63 @@
+#!/bin/bash
+# SPDX-License-Identifier: MIT
+# SSH over Wi-Fi for the Settings app's SSH page, run as root from
+# omamobile-ssh-wifi@on|off.service (the polkit rule
+# 51-omamobile-ssh-wifi.rules lets the active local user start those two
+# instances only). SSH over USB (usb0) is not touched: its ufw rule is the
+# device package's/mirror's business, not this helper's.
+#   ssh-wifi on    ufw allow in on <wireless iface> to any port 22 proto tcp comment omamobile-wifi-ssh
+#   ssh-wifi off   the same rule deleted again (including a legacy rule added
+#                  by hand or an early firstboot without the comment, found
+#                  through `ufw status numbered`)
+# The wireless interface is wlan0 when it exists, else the first netdev with a
+# wireless sysfs entry. ufw must be installed and active, and the interface
+# must exist for "on"; anything else is refused and nothing is changed.
+# OMAMOBILE_SSH_ROOT (test only, like OMAMOBILE_CHARGE_ROOT in charge-limit)
+# prefixes the sysfs root.
+set -uo pipefail
+root=${OMAMOBILE_SSH_ROOT:-}
+if [[ -n $root ]]; then [[ $root == /* && $root != / && -d $root ]] || exit 2; fi
+log() { echo "omamobile-ssh-wifi: $*"; }
+
+token=${1:-}
+(( $# == 1 )) || { log "refusing: exactly one of on or off"; exit 2; }
+case $token in on|off) ;; *) log "refusing $token: only on or off"; exit 2 ;; esac
+
+iface=''
+if [[ -e $root/sys/class/net/wlan0 ]]; then
+  iface=wlan0
+else
+  for d in "$root"/sys/class/net/*/; do
+    [[ -d $d ]] || continue
+    if [[ -e $d/wireless || -e $d/phy80211 ]]; then iface=$(basename "$d"); break; fi
+  done
+fi
+
+if ! command -v ufw >/dev/null 2>&1; then log "ufw is not installed"; exit 1; fi
+ufw_active() { [[ $(LC_ALL=C ufw status 2>/dev/null | head -n 1) == "Status: active" ]]; }
+
+if [[ $token == on ]]; then
+  [[ -n $iface ]] || { log "no wireless interface found"; exit 1; }
+  ufw_active || { log "ufw is not active; nothing opened"; exit 1; }
+  LC_ALL=C ufw allow in on "$iface" to any port 22 proto tcp comment omamobile-wifi-ssh >/dev/null 2>&1 \
+    || { log "ufw refused the rule on $iface"; exit 1; }
+  log "SSH over Wi-Fi open on $iface (ufw, TCP 22)"
+else
+  [[ -n $iface ]] || { log "no wireless interface found; nothing to close"; exit 0; }
+  # The rule as this helper adds it (the comment is not part of the match).
+  LC_ALL=C ufw --force delete allow in on "$iface" to any port 22 proto tcp >/dev/null 2>&1 || true
+  # Any rule of the same shape left in another form (no comment, no proto in
+  # the listing, added by hand): delete what `ufw status numbered` still shows
+  # for TCP 22 on this interface, highest number first so the rest stay put.
+  nums=$({ LC_ALL=C ufw status numbered 2>/dev/null || true; } | while IFS= read -r line; do
+    [[ $line =~ ^\[[[:space:]]*([0-9]+)\] ]] || continue
+    n=${BASH_REMATCH[1]}
+    [[ $line =~ 22(/tcp)?[[:space:]] ]] || continue
+    [[ $line =~ on[[:space:]]+([A-Za-z0-9_.-]+)([[:space:]]|$) ]] || continue
+    [[ ${BASH_REMATCH[1]} == "$iface" && $line == *"ALLOW IN"* ]] || continue
+    echo "$n"
+  done | sort -rn)
+  for n in $nums; do LC_ALL=C ufw --force delete "$n" >/dev/null 2>&1 || true; done
+  log "SSH over Wi-Fi closed on $iface"
+fi
+exit 0

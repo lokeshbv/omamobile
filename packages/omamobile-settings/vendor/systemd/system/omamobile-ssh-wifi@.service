@@ -1,0 +1,13 @@
+# SPDX-License-Identifier: MIT
+# The Settings app's SSH over Wi-Fi toggle: opens (%i = on) or closes (off) TCP 22 on the
+# wireless interface in ufw, through libexec/ssh-wifi. The polkit rule
+# 51-omamobile-ssh-wifi.rules lets the active local user start these instances and nothing
+# else; the script refuses any other value. Not enabled.
+[Unit]
+Description=SSH over Wi-Fi %i
+StartLimitIntervalSec=0
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/omamobile-settings/ssh-wifi %i
+TimeoutStartSec=15

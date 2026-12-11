@@ -41,6 +41,23 @@ charge-limit chips stay hidden today: omamobile-device-husky blacklists `max7775
 (`omamobile-max77759.conf`), so there is no `max77759-charger` power supply
 until that blacklist is lifted on a kernel with
 derekross/linux-omamobile#266.
+A third page, SSH access, shows whether SSH is allowed over USB (usb0) and
+over Wi-Fi, and can open and close TCP 22 on the Wi-Fi interface in ufw. It
+runs `backends/ssh.sh`, which reports the two rules from `ufw status` (active
+only) together with sshd's state, and to change the Wi-Fi rule starts
+`omamobile-ssh-wifi@on|off.service`; the polkit rule
+`51-omamobile-ssh-wifi.rules` lets the active local user start those two
+instances only. The service runs `libexec/ssh-wifi` as root, which resolves
+the wireless interface (`wlan0` if it exists, else the first wireless
+netdev), adds the commented `omamobile-wifi-ssh` allow rule, or deletes it
+again (including a legacy uncommented rule of the same shape). Turning Wi-Fi
+SSH on takes two taps, the second warning that anyone on the Wi-Fi may then
+attempt a key-only SSH login; sshd itself is never started or stopped, and
+the USB rule is never touched. Where ufw or the sshd unit is missing the SSH
+row stays hidden (the catalog row's `"requires": "ssh"`, probed at start like
+the other conditional backends) and the backend changes nothing; ufw is
+therefore a runtime requirement of the toggle, not a package dependency, so
+a phone without it simply reports SSH unavailable.
 Omarchy's existing tools continue to provide the other settings changes. Network, wallpaper, app management and
 recording controls are separate future contributions with their own runtime
 contracts and tests; this catalog does not offer those routes.
