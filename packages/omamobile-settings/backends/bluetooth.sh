@@ -202,7 +202,11 @@ set)
           LC_ALL=C bluetoothctl scan on >/dev/null 2>&1 || fail "could not start scanning"
         fi
       else
-        LC_ALL=C bluetoothctl scan off >/dev/null 2>&1 || fail "could not stop scanning"
+        # Idempotent: `bluetoothctl scan off` errors when discovery is
+        # already stopped (verified on device); success is simply
+        # "not discovering" afterwards.
+        LC_ALL=C bluetoothctl scan off >/dev/null 2>&1 || true
+        [[ $(discovering_state) == false ]] || fail "could not stop scanning"
       fi
       get ;;
     pair)
