@@ -24,6 +24,7 @@ private slots:
         const QMap<QString, QByteArray> answers{{"on", R"({"available":true,"limit":90})"}, {"off", R"({"available":false})"}};
         const QMap<QString, QByteArray> batteryAnswers{{"on", R"({"available":true,"percent":73,"status":"Discharging","voltage_v":3.9,"temp_c":25.0})"}, {"off", R"({"available":false})"}};
         const QMap<QString, QByteArray> sshAnswers{{"on", R"({"available":true,"usb":true,"wifi":false,"sshd":"active"})"}, {"off", R"({"available":false,"usb":false,"wifi":false,"sshd":"missing"})"}};
+        const QMap<QString, QByteArray> wifiAnswers{{"on", R"({"available":true,"radio_on":true,"connected":{"ssid":"Home","signal":80},"networks":[{"token":"n0","ssid":"Home","signal":80,"secure":true,"known":true,"connected":true},{"token":"n1","ssid":"Cafe","signal":55,"secure":false,"known":false,"connected":false}]})"}, {"off", R"({"available":false,"radio_on":false,"connected":null,"networks":[]})"}};
         for (auto it = answers.begin(); it != answers.end(); ++it) {
             QVERIFY(QDir(m_stubs.path()).mkpath(it.key()));
             QFile f(stubs(it.key()) + "/charge.sh");
@@ -35,13 +36,16 @@ private slots:
             QFile s(stubs(it.key()) + "/ssh.sh");
             QVERIFY(s.open(QIODevice::WriteOnly));
             s.write("printf '%s\\n' '" + sshAnswers[it.key()] + "'\n");
+            QFile w(stubs(it.key()) + "/wifi.sh");
+            QVERIFY(w.open(QIODevice::WriteOnly));
+            w.write("printf '%s\\n' '" + wifiAnswers[it.key()] + "'\n");
         }
     }
     void probeShowsConditionalRowsOnlyWhenTheirBackendsSayAvailable() {
         Backend on;
         on.setBackendDir(stubs("on"));
         QCOMPARE(on.rows().size(), 2);
-        QTRY_COMPARE(on.rows().size(), 4); // Display, Battery, SSH access and About
+        QTRY_COMPARE(on.rows().size(), 5); // Display, Wi-Fi, Battery, SSH access and About
         Backend off;
         off.setBackendDir(stubs("off"));
         off.setToolAvailable("battery", true);
@@ -88,16 +92,18 @@ private slots:
         QCOMPARE(backend.rows().size(), 1);
         QCOMPARE(backend.rows().first().toMap()["id"].toString(), QString("battery"));
     }
-    void runnerKnowsChargeBatteryAndSshAndRejectsOthers() {
+    void runnerKnowsBackendsAndRejectsOthers() {
         ActionRunner runner;
         runner.setBackendDir(stubs("off"));
         QSignalSpy done(&runner, &ActionRunner::finished);
         const int bad = runner.run("nope", {"get"});
         const int badArg = runner.run("charge", {"set", "limit", "80;x"});
+        const int badToken = runner.run("wifi", {"set", "connect", "HomeNet"});
         const int charge = runner.run("charge", {"get"});
         const int battery = runner.run("battery", {"get"});
         const int ssh = runner.run("ssh", {"get"});
-        QTRY_COMPARE(done.count(), 5);
+        const int wifi = runner.run("wifi", {"get"});
+        QTRY_COMPARE(done.count(), 7);
         QMap<int, QString> errors;
         QMap<int, QVariantMap> answers;
         for (const auto &call : done) {
@@ -106,6 +112,7 @@ private slots:
         }
         QCOMPARE(errors[bad], QString("unknown action"));
         QCOMPARE(errors[badArg], QString("bad argument"));
+        QCOMPARE(errors[badToken], QString("bad argument"));
         // the stub's own answer, so the runner ran the stub and not an installed charge.sh
         QCOMPARE(errors[charge], QString());
         QCOMPARE(answers[charge].value("available"), QVariant(false));
@@ -113,6 +120,8 @@ private slots:
         QCOMPARE(answers[battery].value("available"), QVariant(false));
         QCOMPARE(errors[ssh], QString());
         QCOMPARE(answers[ssh].value("available"), QVariant(false));
+        QCOMPARE(errors[wifi], QString());
+        QCOMPARE(answers[wifi].value("available"), QVariant(false));
     }
     void batteryPageLoadsAndShowsTheBackendAnswer_data() {
         QTest::addColumn<QString>("stub");
@@ -220,6 +229,73 @@ private slots:
         QMetaObject::invokeMethod(page.get(), "apply", QVariant(QVariantMap{{"error", QStringLiteral("could not change SSH over Wi-Fi")}}));
         QCOMPARE(page->property("status").toString(), QString("could not change SSH over Wi-Fi"));
         QVERIFY(!page->property("confirmPending").toBool());
+    }
+    void wifiPageGoesBackToRoot() {
+        Backend backend;
+        backend.setBackendDir(stubs("off"));
+        QVERIFY(backend.navigate("wifi"));
+        QCOMPARE(backend.page(), QString("wifi"));
+        backend.back();
+        QCOMPARE(backend.page(), QString("root"));
+        backend.search("Wi-Fi");
+        QCOMPARE(backend.rows().size(), 0); // hidden from search too while nmcli/NetworkManager is unavailable
+        backend.setToolAvailable("wifi", true);
+        backend.search("Wi-Fi");
+        QCOMPARE(backend.rows().size(), 1);
+        QCOMPARE(backend.rows().first().toMap()["id"].toString(), QString("wifi"));
+    }
+    void wifiPageLoadsAndShowsTheBackendAnswer_data() {
+        QTest::addColumn<QString>("stub");
+        QTest::newRow("available") << "on";
+        QTest::newRow("not available") << "off";
+    }
+    void wifiPageLoadsAndShowsTheBackendAnswer() {
+        QFETCH(QString, stub);
+        ActionRunner runner;
+        runner.setBackendDir(stubs(stub));
+        Backend backend; // outlives the engine: the style singleton reads it until the engine goes
+        backend.setBackendDir(stubs(stub));
+        QQmlEngine engine;
+        engine.rootContext()->setContextProperty("backend", &backend);
+        engine.rootContext()->setContextProperty("actions", &runner);
+        QQmlComponent component(&engine, QUrl("qrc:/WifiPage.qml"));
+        std::unique_ptr<QObject> page(component.create());
+        QVERIFY2(page, qPrintable(component.errorString()));
+        // the page runs `wifi get` through the runner and leaves "busy" with the stub's answer
+        QTRY_VERIFY(!page->property("busy").toBool());
+        if (stub == "on") {
+            QVERIFY(page->property("available").toBool());
+            QVERIFY(page->property("radioOn").toBool());
+            QCOMPARE(page->property("connectedSsid").toString(), QString("Home"));
+            QCOMPARE(page->property("networks").toList().size(), 2);
+            QCOMPARE(page->property("status").toString(), QString("Connected to Home."));
+        } else {
+            QVERIFY(!page->property("available").toBool());
+            QVERIFY(!page->property("radioOn").toBool());
+            QCOMPARE(page->property("networks").toList().size(), 0);
+            QCOMPARE(page->property("status").toString(), QString("Wi-Fi is unavailable on this phone."));
+            // an unavailable page does not arm or run a tap
+            QVERIFY(QMetaObject::invokeMethod(page.get(), "tapNetwork", QVariant(QVariantMap{{"token", QStringLiteral("n0")}, {"connected", true}})));
+            QVERIFY(page->property("confirmToken").toString().isEmpty());
+            QVERIFY(!page->property("busy").toBool());
+        }
+        const QVariantMap connectedNet{{"token", QStringLiteral("n0")}, {"ssid", QStringLiteral("Home")}, {"signal", 80}, {"secure", true}, {"known", true}, {"connected", true}};
+        QMetaObject::invokeMethod(page.get(), "apply", QVariant(QVariantMap{{"available", true}, {"radio_on", true}, {"connected", QVariantMap{{"ssid", QStringLiteral("Home")}, {"signal", 80}}}, {"networks", QVariantList{connectedNet}}}));
+        QVERIFY(page->property("available").toBool());
+        QVERIFY(page->property("radioOn").toBool());
+        // disconnecting takes two taps: the first only arms the confirmation
+        QVERIFY(QMetaObject::invokeMethod(page.get(), "tapNetwork", QVariant(connectedNet)));
+        QCOMPARE(page->property("confirmToken").toString(), QString("n0"));
+        QVERIFY(!page->property("busy").toBool());
+        QVERIFY(QMetaObject::invokeMethod(page.get(), "tapNetwork", QVariant(connectedNet)));
+        QTRY_VERIFY(!page->property("busy").toBool());
+        QVERIFY(page->property("confirmToken").toString().isEmpty());
+        QMetaObject::invokeMethod(page.get(), "apply", QVariant(QVariantMap{{"available", true}, {"radio_on", false}, {"connected", QVariant()}, {"networks", QVariantList{}}}));
+        QVERIFY(!page->property("radioOn").toBool());
+        QCOMPARE(page->property("connectedSsid").toString(), QString());
+        QCOMPARE(page->property("status").toString(), QString("Wi-Fi is off."));
+        QMetaObject::invokeMethod(page.get(), "apply", QVariant(QVariantMap{{"error", QStringLiteral("could not connect to that network")}}));
+        QCOMPARE(page->property("status").toString(), QString("could not connect to that network"));
     }
     void searchHasOnlyImplementedRoutesAndBackClearsIt() {
         Backend backend;

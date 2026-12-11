@@ -10,6 +10,14 @@
         "page": "display"
       },
       {
+        "id": "wifi",
+        "title": "Wi-Fi",
+        "detail": "Networks and connection",
+        "icon": "wifi",
+        "page": "wifi",
+        "requires": "wifi"
+      },
+      {
         "id": "battery",
         "title": "Battery",
         "detail": "Charge level and charge limit",
@@ -40,6 +48,10 @@
   },
   "display": {
     "title": "Display",
+    "rows": []
+  },
+  "wifi": {
+    "title": "Wi-Fi",
     "rows": []
   },
   "battery": {

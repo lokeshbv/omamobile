@@ -58,7 +58,25 @@ row stays hidden (the catalog row's `"requires": "ssh"`, probed at start like
 the other conditional backends) and the backend changes nothing; ufw is
 therefore a runtime requirement of the toggle, not a package dependency, so
 a phone without it simply reports SSH unavailable.
-Omarchy's existing tools continue to provide the other settings changes. Network, wallpaper, app management and
+A Wi-Fi page shows whether the radio is on, the connected network and the
+networks NetworkManager lists (signal, secured or open, saved or new), and can
+turn the radio off and on, connect to a network and disconnect from the one
+that is up. It runs `backends/wifi.sh`, which reads `nmcli -t` output and, for
+the startup probe, uses the cached scan (`--rescan no`) so opening Settings
+never starts a scan; the page's Refresh asks for a fresh one. The row is shown
+only where nmcli and NetworkManager answer (`"requires": "wifi"`). QML never
+sends an SSID: the backend lists networks with tokens (`n0`, `n1`, ...) and
+`set connect TOKEN` resolves the token inside the backend, as do the radio and
+disconnect commands — no name, password or path ever crosses `ActionRunner`.
+A secured network with no saved profile cannot be joined from Settings: a
+password must not travel as an argument, so the backend refuses it and points
+at the quick-settings Wi-Fi panel, which can ask for it safely (as the shell
+does with `nmcli --ask` on stdin). Open networks and saved networks, whose
+profiles already hold their secret in NetworkManager, connect from the page.
+Because tokens name a position in the list, a scan that changes between
+listing and tapping can land a connect on a neighbour; the backend recomputes
+the list from the same cached scan, which keeps that window small.
+Omarchy's existing tools continue to provide the other settings changes. Wallpaper, app management and
 recording controls are separate future contributions with their own runtime
 contracts and tests; this catalog does not offer those routes.
 
