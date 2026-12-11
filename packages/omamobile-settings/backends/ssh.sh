@@ -32,7 +32,9 @@ get() {
       while IFS= read -r line; do
         [[ $line =~ 22(/tcp)?[[:space:]]+on[[:space:]]+([A-Za-z0-9_.-]+) ]] || continue
         iface=${BASH_REMATCH[2]}
-        [[ $line == *"ALLOW IN"* ]] || continue
+        # Plain `ufw status` prints "ALLOW", `ufw status numbered` prints
+        # "ALLOW IN" — accept both (verified against real ufw on device).
+        [[ $line =~ (^|[[:space:]])ALLOW([[:space:]]|$) ]] || continue
         if [[ $iface == usb0 ]]; then usb=true; else wifi=true; fi
       done <<< "$status"
     fi
