@@ -22,11 +22,15 @@ private slots:
         QCoreApplication::setApplicationVersion("0.1.0");
         QVERIFY(m_stubs.isValid());
         const QMap<QString, QByteArray> answers{{"on", R"({"available":true,"limit":90})"}, {"off", R"({"available":false})"}};
+        const QMap<QString, QByteArray> batteryAnswers{{"on", R"({"available":true,"percent":73,"status":"Discharging","voltage_v":3.9,"temp_c":25.0})"}, {"off", R"({"available":false})"}};
         for (auto it = answers.begin(); it != answers.end(); ++it) {
             QVERIFY(QDir(m_stubs.path()).mkpath(it.key()));
             QFile f(stubs(it.key()) + "/charge.sh");
             QVERIFY(f.open(QIODevice::WriteOnly));
             f.write("printf '%s\\n' '" + it.value() + "'\n");
+            QFile b(stubs(it.key()) + "/battery.sh");
+            QVERIFY(b.open(QIODevice::WriteOnly));
+            b.write("printf '%s\\n' '" + batteryAnswers[it.key()] + "'\n");
         }
     }
     void probeShowsTheBatteryRowOnlyWhenTheBackendSaysAvailable() {
@@ -36,17 +40,17 @@ private slots:
         QTRY_COMPARE(on.rows().size(), 3);
         Backend off;
         off.setBackendDir(stubs("off"));
-        off.setToolAvailable("charge", true);
+        off.setToolAvailable("battery", true);
         QTRY_COMPARE(off.rows().size(), 2); // the probe's answer clears it
     }
     void navigationRejectsUnknownAndHiddenActions() {
         Backend backend;
         backend.setBackendDir(stubs("off"));
         QVERIFY(backend.catalogProblems().isEmpty());
-        QCOMPARE(backend.rows().size(), 2); // the Battery row waits for the charge backend, absent here
-        backend.setToolAvailable("charge", true);
+        QCOMPARE(backend.rows().size(), 2); // the Battery row waits for the battery backend, absent here
+        backend.setToolAvailable("battery", true);
         QCOMPARE(backend.rows().size(), 3);
-        backend.setToolAvailable("charge", false);
+        backend.setToolAvailable("battery", false);
         QCOMPARE(backend.rows().size(), 2);
         QVERIFY(!backend.navigate("recording"));
         backend.activate("arbitrary-command");
@@ -74,20 +78,21 @@ private slots:
         backend.back();
         QCOMPARE(backend.page(), QString("root"));
         backend.search("charge limit");
-        QCOMPARE(backend.rows().size(), 0); // hidden from search too while the backend reports no limit
-        backend.setToolAvailable("charge", true);
+        QCOMPARE(backend.rows().size(), 0); // hidden from search too while no battery supply is reported
+        backend.setToolAvailable("battery", true);
         backend.search("charge limit");
         QCOMPARE(backend.rows().size(), 1);
         QCOMPARE(backend.rows().first().toMap()["id"].toString(), QString("battery"));
     }
-    void runnerKnowsChargeAndRejectsOthers() {
+    void runnerKnowsChargeAndBatteryAndRejectsOthers() {
         ActionRunner runner;
         runner.setBackendDir(stubs("off"));
         QSignalSpy done(&runner, &ActionRunner::finished);
         const int bad = runner.run("nope", {"get"});
         const int badArg = runner.run("charge", {"set", "limit", "80;x"});
         const int charge = runner.run("charge", {"get"});
-        QTRY_COMPARE(done.count(), 3);
+        const int battery = runner.run("battery", {"get"});
+        QTRY_COMPARE(done.count(), 4);
         QMap<int, QString> errors;
         QMap<int, QVariantMap> answers;
         for (const auto &call : done) {
@@ -99,6 +104,8 @@ private slots:
         // the stub's own answer, so the runner ran the stub and not an installed charge.sh
         QCOMPARE(errors[charge], QString());
         QCOMPARE(answers[charge].value("available"), QVariant(false));
+        QCOMPARE(errors[battery], QString());
+        QCOMPARE(answers[battery].value("available"), QVariant(false));
     }
     void batteryPageLoadsAndShowsTheBackendAnswer_data() {
         QTest::addColumn<QString>("stub");
@@ -118,22 +125,36 @@ private slots:
         std::unique_ptr<QObject> page(component.create());
         QVERIFY2(page, qPrintable(component.errorString()));
         QCOMPARE(page->property("levels").toList().size(), 5);
-        // the page runs `charge get` through the runner and leaves "busy" with the stub's answer
+        // the page runs `battery get` and `charge get` through the runner and leaves "busy" with the stubs' answers
         QTRY_VERIFY(!page->property("busy").toBool());
         if (stub == "on") {
+            QVERIFY(page->property("batteryAvailable").toBool());
+            QCOMPARE(page->property("percent").toInt(), 73);
             QVERIFY(page->property("available").toBool());
             QCOMPARE(page->property("limit").toInt(), 90);
             QVERIFY(page->property("status").toString().startsWith("Stops charging at this level"));
         } else {
+            QVERIFY(!page->property("batteryAvailable").toBool());
             QVERIFY(!page->property("available").toBool());
-            QCOMPARE(page->property("status").toString(), QString("Settings cannot set a charge limit on this phone."));
+            QCOMPARE(page->property("status").toString(), QString("No battery driver detected — charge level unavailable"));
         }
+        QMetaObject::invokeMethod(page.get(), "applyBattery", QVariant(QVariantMap{{"available", true}, {"percent", 50}, {"status", QStringLiteral("Charging")}, {"voltage_v", 4.1}, {"temp_c", 26.5}}));
+        QVERIFY(page->property("batteryAvailable").toBool());
+        QCOMPARE(page->property("percent").toInt(), 50);
+        QCOMPARE(page->property("batteryStatus").toString(), QString("Charging"));
+        QVERIFY(page->property("voltageV").toDouble() == 4.1);
+        QVERIFY(page->property("tempC").toDouble() == 26.5);
+        QVERIFY(page->property("status").toString() != QString("No battery driver detected — charge level unavailable"));
         QMetaObject::invokeMethod(page.get(), "apply", QVariant(QVariantMap{{"available", true}, {"limit", 85}}));
         QVERIFY(page->property("available").toBool());
         QCOMPARE(page->property("limit").toInt(), 85);
         QVERIFY(page->property("status").toString().startsWith("Stops charging at this level"));
         QMetaObject::invokeMethod(page.get(), "apply", QVariant(QVariantMap{{"available", false}}));
         QCOMPARE(page->property("status").toString(), QString("Settings cannot set a charge limit on this phone."));
+        QMetaObject::invokeMethod(page.get(), "applyBattery", QVariant(QVariantMap{{"available", false}}));
+        QVERIFY(!page->property("batteryAvailable").toBool());
+        QCOMPARE(page->property("percent").toInt(), -1);
+        QCOMPARE(page->property("status").toString(), QString("No battery driver detected — charge level unavailable"));
     }
     void searchHasOnlyImplementedRoutesAndBackClearsIt() {
         Backend backend;
@@ -296,8 +317,8 @@ private slots:
 
     }
 private:
-    // Stand-ins for backends/charge.sh, so no test reads the backend installed on the host: "on" answers like a
-    // phone with a declared charge limit, "off" like any other.
+    // Stand-ins for backends/charge.sh and backends/battery.sh, so no test reads the backend installed on
+    // the host: "on" answers like a phone with a battery and a declared charge limit, "off" like any other.
     QString stubs(const QString &name) const { return m_stubs.filePath(name); }
     QTemporaryDir m_stubs;
 };

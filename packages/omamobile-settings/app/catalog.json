@@ -12,10 +12,10 @@
       {
         "id": "battery",
         "title": "Battery",
-        "detail": "Charge limit",
+        "detail": "Charge level and charge limit",
         "icon": "battery",
         "page": "battery",
-        "requires": "charge"
+        "requires": "battery"
       },
       {
         "id": "about",

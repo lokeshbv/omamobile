@@ -7,21 +7,62 @@ ColumnLayout {
     spacing: 14
     property int limit: -1
     property bool available: false
-    property string status: qsTr("Reading the charger...")
+    property bool batteryAvailable: false
+    property int percent: -1
+    property string batteryStatus: ""
+    property var voltageV: undefined
+    property var tempC: undefined
+    property string status: qsTr("Reading the battery...")
+    property string errorText: ""
     property bool busy: true
+    property bool chargeDone: false
+    property bool batteryDone: false
     property int reqId: -1
+    property int batteryReqId: -1
     readonly property var levels: [80, 85, 90, 95, 100]
-    function apply(r) {
-        busy = false
-        if (r.error) { status = r.error; return }
-        available = r.available === true
+    function batteryText() {
+        if (!batteryAvailable) return ""
+        var parts = []
+        if (percent >= 0) parts.push(qsTr("%1 %").arg(percent))
+        if (batteryStatus !== "") parts.push(batteryStatus)
+        if (voltageV !== undefined) parts.push(Number(voltageV).toFixed(3) + " V")
+        if (tempC !== undefined) parts.push(Number(tempC).toFixed(1) + " °C")
+        return parts.join(" — ")
+    }
+    function refreshStatus() {
+        busy = !(chargeDone && batteryDone)
+        if (errorText !== "") { status = errorText; return }
+        if (!chargeDone || !batteryDone) { status = qsTr("Reading the battery..."); return }
+        if (!batteryAvailable) { status = qsTr("No battery driver detected — charge level unavailable"); return }
         if (!available) { status = qsTr("Settings cannot set a charge limit on this phone."); return }
-        if (r.limit === undefined) { status = qsTr("The charger backend gave no value."); return }
-        limit = r.limit
         status = qsTr("Stops charging at this level; it resumes 5 % lower. 100 % charges fully.")
     }
-    Connections { target: actions; function onFinished(tool, r, id) { if (tool === "charge" && id === page.reqId) page.apply(r) } }
-    Component.onCompleted: reqId = actions.run("charge", ["get"])
+    function apply(r) {
+        chargeDone = true
+        if (r.error) { errorText = r.error; refreshStatus(); return }
+        errorText = ""
+        available = r.available === true
+        if (available && r.limit !== undefined) limit = r.limit
+        refreshStatus()
+    }
+    function applyBattery(r) {
+        batteryDone = true
+        if (r.error) { errorText = r.error; refreshStatus(); return }
+        errorText = ""
+        batteryAvailable = r.available === true
+        percent = batteryAvailable && r.percent !== undefined ? r.percent : -1
+        batteryStatus = batteryAvailable && r.status !== undefined ? String(r.status) : ""
+        voltageV = batteryAvailable ? r.voltage_v : undefined
+        tempC = batteryAvailable ? r.temp_c : undefined
+        refreshStatus()
+    }
+    Connections { target: actions; function onFinished(tool, r, id) { if (tool === "charge" && id === page.reqId) page.apply(r); else if (tool === "battery" && id === page.batteryReqId) page.applyBattery(r) } }
+    Component.onCompleted: { batteryReqId = actions.run("battery", ["get"]); reqId = actions.run("charge", ["get"]) }
+    SettingsLabel {
+        visible: page.batteryAvailable
+        text: page.batteryText()
+        font.weight: Font.DemiBold; color: backend.foreground; Layout.fillWidth: true; wrapMode: Text.Wrap
+    }
     SettingsLabel {
         visible: page.available
         text: page.limit > 0 ? qsTr("Charge limit: %1 %").arg(page.limit) : qsTr("Charge limit")

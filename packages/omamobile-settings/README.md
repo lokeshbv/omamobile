@@ -12,15 +12,20 @@ refresh rate changes the running session only: turning the phone makes
 auto-rotate apply the monitor's preferred mode again, and a session restart or a
 reload of Hyprland's config does too). The page runs
 `backends/display.sh` through a fixed-argument runner, with no shell string.
-A second page, Battery, sets the charge limit (80, 85, 90, 95 or 100 %), only
-on a phone whose device package declares one in
+A second page, Battery, shows the charge level, status and (where the supply
+reports them) voltage and temperature from `backends/battery.sh`, which reads
+the first `/sys/class/power_supply` supply with `type=Battery` and writes
+nothing; with no such supply the page says no battery driver was detected.
+The Battery row is shown only where that backend reports a battery (the
+catalog row's `"requires": "battery"`: Settings runs `backends/battery.sh get`
+at start, alongside the other conditional backends, and shows the row only on
+`{"available":true}`). The page also sets the charge limit (80, 85, 90, 95 or
+100 %), shown only on a phone whose device package declares one in
 `/usr/share/omamobile/charge-limit.conf` (a line `supply=NAME`;
 omamobile-device-husky ships it for `max77759-charger`) and only while that
-supply has `charge_control_end_threshold`. Everywhere else the Battery row is
-hidden (the catalog row's `"requires": "charge"`: Settings runs
-`backends/charge.sh get` at start and shows the row only on
-`{"available":true}`), and the backend and the helper write nothing. The row
-appears only if the charger was there when Settings started: a charger that
+supply has `charge_control_end_threshold`. Everywhere else the charge-limit
+chips stay hidden, and the backend and the helper write nothing. The row
+appears only if the battery was there when Settings started: a battery that
 shows up later needs Settings to be started again. The page
 runs `backends/charge.sh`, which starts `omamobile-charge-limit@N.service`; the
 polkit rule `50-omamobile-charge-limit.rules` lets the active local user start
@@ -32,7 +37,7 @@ The device package that declares the limit also ships the udev rule and
 argument when the charger appears, to apply the saved value at boot. The
 Pixel 9a's limit (`omamobile-device-tegu`, from `/etc/omamobile/charge-limit`
 by its own script) is not declared, so Settings leaves it alone. On husky the
-row stays hidden today: omamobile-device-husky blacklists `max77759_charger`
+charge-limit chips stay hidden today: omamobile-device-husky blacklists `max77759_charger`
 (`omamobile-max77759.conf`), so there is no `max77759-charger` power supply
 until that blacklist is lifted on a kernel with
 derekross/linux-omamobile#266.

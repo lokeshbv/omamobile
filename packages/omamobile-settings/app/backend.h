@@ -7,6 +7,7 @@
 #include <QVariantList>
 #include <QFileSystemWatcher>
 #include <QProcess>
+#include <QMap>
 #include <QSet>
 #include "themetokens.h"
 
@@ -48,7 +49,8 @@ public:
     Q_INVOKABLE QString icon(const QString &name) const;
     Q_INVOKABLE QStringList catalogProblems() const;
     // A row with "requires": TOOL is shown only once that backend's `get` has said {"available":true} (the Battery
-    // row: only on a phone whose device package declares a charge limit). The probe calls this; so do the tests.
+    // row: only when a battery supply exists; its charge-limit chips appear only where the charge backend is
+    // also available). The probe calls this; so do the tests.
     void setToolAvailable(const QString &tool, bool available);
     // Where the probe finds the backend scripts; tests point it at stubs so they don't depend on the host's
     // install. The probe starts from the event loop, so set this right after construction.
@@ -72,7 +74,9 @@ private:
     QStringList m_homeCommand{"omamobile-home"};
     QFileSystemWatcher m_watcher;
     QProcess m_roundingQuery;
-    QProcess m_chargeProbe;
+    // One probe process per conditional tool ("charge", "battery", "ssh", ...), created and connected
+    // once each by probe(); a repeated probe() for a tool whose process is already running is a no-op.
+    QMap<QString, QProcess *> m_probes;
     QSet<QString> m_availableTools;
     QString m_backendDir = QStringLiteral("/usr/lib/omamobile-settings/backends");
     quint64 m_roundingGeneration = 0;
