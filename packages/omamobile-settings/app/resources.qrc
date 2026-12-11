@@ -7,6 +7,8 @@
     <file>BatteryPage.qml</file>
     <file>SshPage.qml</file>
     <file>WifiPage.qml</file>
+    <file>BluetoothPage.qml</file>
+    <file>icons/bluetooth.svg</file>
     <file>icons/wifi.svg</file>
     <file>icons/ssh.svg</file>
     <file>icons/battery.svg</file>

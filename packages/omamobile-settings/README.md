@@ -76,6 +76,21 @@ profiles already hold their secret in NetworkManager, connect from the page.
 Because tokens name a position in the list, a scan that changes between
 listing and tapping can land a connect on a neighbour; the backend recomputes
 the list from the same cached scan, which keeps that window small.
+A Bluetooth page shows whether the adapter is powered and discovering, and the
+devices BlueZ knows (paired first, connected first within that), and can turn
+power and scanning on and off, pair, connect and disconnect. It runs
+`backends/bluetooth.sh`, which parses `bluetoothctl show`, `devices` and
+`paired-devices` (plus `info` per device) under `LC_ALL=C`; scanning from the
+page runs under a 12-second `timeout` in the backend, never open-ended. The
+row is shown only where a controller answers (`"requires": "bluetooth"`).
+As on the Wi-Fi page, QML sends only tokens (`d0`, `d1`, ...): the backend
+re-enumerates the devices the same way for every action and resolves a token
+to the MAC address itself, so no address or device name crosses `ActionRunner`.
+Pairing is deliberately not duplicated here: the backend registers no agent,
+so it does not fight `omamobile-bt-agent`, the shell session's agent that the
+quick-settings Bluetooth panel runs while it is open. A pair from Settings
+finishes for Just Works devices, or while that panel is handling the request;
+a device that asks for a code is confirmed in the quick-settings panel.
 Omarchy's existing tools continue to provide the other settings changes. Wallpaper, app management and
 recording controls are separate future contributions with their own runtime
 contracts and tests; this catalog does not offer those routes.

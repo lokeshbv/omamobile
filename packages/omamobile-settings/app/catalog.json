@@ -18,6 +18,14 @@
         "requires": "wifi"
       },
       {
+        "id": "bluetooth",
+        "title": "Bluetooth",
+        "detail": "Devices and pairing",
+        "icon": "bluetooth",
+        "page": "bluetooth",
+        "requires": "bluetooth"
+      },
+      {
         "id": "battery",
         "title": "Battery",
         "detail": "Charge level and charge limit",
@@ -52,6 +60,10 @@
   },
   "wifi": {
     "title": "Wi-Fi",
+    "rows": []
+  },
+  "bluetooth": {
+    "title": "Bluetooth",
     "rows": []
   },
   "battery": {

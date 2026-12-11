@@ -25,6 +25,7 @@ private slots:
         const QMap<QString, QByteArray> batteryAnswers{{"on", R"({"available":true,"percent":73,"status":"Discharging","voltage_v":3.9,"temp_c":25.0})"}, {"off", R"({"available":false})"}};
         const QMap<QString, QByteArray> sshAnswers{{"on", R"({"available":true,"usb":true,"wifi":false,"sshd":"active"})"}, {"off", R"({"available":false,"usb":false,"wifi":false,"sshd":"missing"})"}};
         const QMap<QString, QByteArray> wifiAnswers{{"on", R"({"available":true,"radio_on":true,"connected":{"ssid":"Home","signal":80},"networks":[{"token":"n0","ssid":"Home","signal":80,"secure":true,"known":true,"connected":true},{"token":"n1","ssid":"Cafe","signal":55,"secure":false,"known":false,"connected":false}]})"}, {"off", R"({"available":false,"radio_on":false,"connected":null,"networks":[]})"}};
+        const QMap<QString, QByteArray> bluetoothAnswers{{"on", R"({"available":true,"powered":true,"discovering":false,"devices":[{"token":"d0","name":"Headphones","paired":true,"connected":true},{"token":"d1","name":"Keyboard","paired":false,"connected":false}]})"}, {"off", R"({"available":false,"powered":false,"discovering":false,"devices":[]})"}};
         for (auto it = answers.begin(); it != answers.end(); ++it) {
             QVERIFY(QDir(m_stubs.path()).mkpath(it.key()));
             QFile f(stubs(it.key()) + "/charge.sh");
@@ -39,13 +40,16 @@ private slots:
             QFile w(stubs(it.key()) + "/wifi.sh");
             QVERIFY(w.open(QIODevice::WriteOnly));
             w.write("printf '%s\\n' '" + wifiAnswers[it.key()] + "'\n");
+            QFile t(stubs(it.key()) + "/bluetooth.sh");
+            QVERIFY(t.open(QIODevice::WriteOnly));
+            t.write("printf '%s\\n' '" + bluetoothAnswers[it.key()] + "'\n");
         }
     }
     void probeShowsConditionalRowsOnlyWhenTheirBackendsSayAvailable() {
         Backend on;
         on.setBackendDir(stubs("on"));
         QCOMPARE(on.rows().size(), 2);
-        QTRY_COMPARE(on.rows().size(), 5); // Display, Wi-Fi, Battery, SSH access and About
+        QTRY_COMPARE(on.rows().size(), 6); // Display, Wi-Fi, Bluetooth, Battery, SSH access and About
         Backend off;
         off.setBackendDir(stubs("off"));
         off.setToolAvailable("battery", true);
@@ -99,11 +103,13 @@ private slots:
         const int bad = runner.run("nope", {"get"});
         const int badArg = runner.run("charge", {"set", "limit", "80;x"});
         const int badToken = runner.run("wifi", {"set", "connect", "HomeNet"});
+        const int badMac = runner.run("bluetooth", {"set", "connect", "aa:bb:cc"});
         const int charge = runner.run("charge", {"get"});
         const int battery = runner.run("battery", {"get"});
         const int ssh = runner.run("ssh", {"get"});
         const int wifi = runner.run("wifi", {"get"});
-        QTRY_COMPARE(done.count(), 7);
+        const int bluetooth = runner.run("bluetooth", {"get"});
+        QTRY_COMPARE(done.count(), 9);
         QMap<int, QString> errors;
         QMap<int, QVariantMap> answers;
         for (const auto &call : done) {
@@ -113,6 +119,8 @@ private slots:
         QCOMPARE(errors[bad], QString("unknown action"));
         QCOMPARE(errors[badArg], QString("bad argument"));
         QCOMPARE(errors[badToken], QString("bad argument"));
+        // a MAC with colons can never cross the runner; only the backend's dN tokens can
+        QCOMPARE(errors[badMac], QString("bad argument"));
         // the stub's own answer, so the runner ran the stub and not an installed charge.sh
         QCOMPARE(errors[charge], QString());
         QCOMPARE(answers[charge].value("available"), QVariant(false));
@@ -122,6 +130,8 @@ private slots:
         QCOMPARE(answers[ssh].value("available"), QVariant(false));
         QCOMPARE(errors[wifi], QString());
         QCOMPARE(answers[wifi].value("available"), QVariant(false));
+        QCOMPARE(errors[bluetooth], QString());
+        QCOMPARE(answers[bluetooth].value("available"), QVariant(false));
     }
     void batteryPageLoadsAndShowsTheBackendAnswer_data() {
         QTest::addColumn<QString>("stub");
@@ -296,6 +306,73 @@ private slots:
         QCOMPARE(page->property("status").toString(), QString("Wi-Fi is off."));
         QMetaObject::invokeMethod(page.get(), "apply", QVariant(QVariantMap{{"error", QStringLiteral("could not connect to that network")}}));
         QCOMPARE(page->property("status").toString(), QString("could not connect to that network"));
+    }
+    void bluetoothPageGoesBackToRoot() {
+        Backend backend;
+        backend.setBackendDir(stubs("off"));
+        QVERIFY(backend.navigate("bluetooth"));
+        QCOMPARE(backend.page(), QString("bluetooth"));
+        backend.back();
+        QCOMPARE(backend.page(), QString("root"));
+        backend.search("Bluetooth");
+        QCOMPARE(backend.rows().size(), 0); // hidden from search too while no controller is reported
+        backend.setToolAvailable("bluetooth", true);
+        backend.search("Bluetooth");
+        QCOMPARE(backend.rows().size(), 1);
+        QCOMPARE(backend.rows().first().toMap()["id"].toString(), QString("bluetooth"));
+    }
+    void bluetoothPageLoadsAndShowsTheBackendAnswer_data() {
+        QTest::addColumn<QString>("stub");
+        QTest::newRow("available") << "on";
+        QTest::newRow("not available") << "off";
+    }
+    void bluetoothPageLoadsAndShowsTheBackendAnswer() {
+        QFETCH(QString, stub);
+        ActionRunner runner;
+        runner.setBackendDir(stubs(stub));
+        Backend backend; // outlives the engine: the style singleton reads it until the engine goes
+        backend.setBackendDir(stubs(stub));
+        QQmlEngine engine;
+        engine.rootContext()->setContextProperty("backend", &backend);
+        engine.rootContext()->setContextProperty("actions", &runner);
+        QQmlComponent component(&engine, QUrl("qrc:/BluetoothPage.qml"));
+        std::unique_ptr<QObject> page(component.create());
+        QVERIFY2(page, qPrintable(component.errorString()));
+        // the page runs `bluetooth get` through the runner and leaves "busy" with the stub's answer
+        QTRY_VERIFY(!page->property("busy").toBool());
+        if (stub == "on") {
+            QVERIFY(page->property("available").toBool());
+            QVERIFY(page->property("powered").toBool());
+            QVERIFY(!page->property("discovering").toBool());
+            QCOMPARE(page->property("devices").toList().size(), 2);
+            QVERIFY(page->property("status").toString().startsWith("Tap a paired device"));
+        } else {
+            QVERIFY(!page->property("available").toBool());
+            QVERIFY(!page->property("powered").toBool());
+            QCOMPARE(page->property("devices").toList().size(), 0);
+            QCOMPARE(page->property("status").toString(), QString("Bluetooth is unavailable on this phone."));
+            // an unavailable page does not arm or run a tap
+            QVERIFY(QMetaObject::invokeMethod(page.get(), "tapDevice", QVariant(QVariantMap{{"token", QStringLiteral("d0")}, {"connected", true}})));
+            QVERIFY(page->property("confirmToken").toString().isEmpty());
+            QVERIFY(!page->property("busy").toBool());
+        }
+        const QVariantMap connectedDev{{"token", QStringLiteral("d0")}, {"name", QStringLiteral("Headphones")}, {"paired", true}, {"connected", true}};
+        QMetaObject::invokeMethod(page.get(), "apply", QVariant(QVariantMap{{"available", true}, {"powered", true}, {"discovering", true}, {"devices", QVariantList{connectedDev}}}));
+        QVERIFY(page->property("available").toBool());
+        QVERIFY(page->property("discovering").toBool());
+        QCOMPARE(page->property("status").toString(), QString("Scanning for devices…"));
+        // disconnecting takes two taps: the first only arms the confirmation
+        QVERIFY(QMetaObject::invokeMethod(page.get(), "tapDevice", QVariant(connectedDev)));
+        QCOMPARE(page->property("confirmToken").toString(), QString("d0"));
+        QVERIFY(!page->property("busy").toBool());
+        QVERIFY(QMetaObject::invokeMethod(page.get(), "tapDevice", QVariant(connectedDev)));
+        QTRY_VERIFY(!page->property("busy").toBool());
+        QVERIFY(page->property("confirmToken").toString().isEmpty());
+        QMetaObject::invokeMethod(page.get(), "apply", QVariant(QVariantMap{{"available", true}, {"powered", false}, {"discovering", false}, {"devices", QVariantList{}}}));
+        QVERIFY(!page->property("powered").toBool());
+        QCOMPARE(page->property("status").toString(), QString("Bluetooth is off."));
+        QMetaObject::invokeMethod(page.get(), "apply", QVariant(QVariantMap{{"error", QStringLiteral("could not pair that device")}}));
+        QCOMPARE(page->property("status").toString(), QString("could not pair that device"));
     }
     void searchHasOnlyImplementedRoutesAndBackClearsIt() {
         Backend backend;
