@@ -48,22 +48,22 @@ private slots:
     void probeShowsConditionalRowsOnlyWhenTheirBackendsSayAvailable() {
         Backend on;
         on.setBackendDir(stubs("on"));
-        QCOMPARE(on.rows().size(), 2);
+        QCOMPARE(on.rows().size(), 3); // Display, Battery (always listed) and About, before the probes answer
         QTRY_COMPARE(on.rows().size(), 6); // Display, Wi-Fi, Bluetooth, Battery, SSH access and About
         Backend off;
         off.setBackendDir(stubs("off"));
         off.setToolAvailable("battery", true);
-        QTRY_COMPARE(off.rows().size(), 2); // the probe's answer clears it
+        QTRY_COMPARE(off.rows().size(), 3); // the battery probe no longer hides the Battery row
     }
     void navigationRejectsUnknownAndHiddenActions() {
         Backend backend;
         backend.setBackendDir(stubs("off"));
         QVERIFY(backend.catalogProblems().isEmpty());
-        QCOMPARE(backend.rows().size(), 2); // the Battery row waits for the battery backend, absent here
+        QCOMPARE(backend.rows().size(), 3); // the Battery row is always listed, battery probe or not
         backend.setToolAvailable("battery", true);
         QCOMPARE(backend.rows().size(), 3);
         backend.setToolAvailable("battery", false);
-        QCOMPARE(backend.rows().size(), 2);
+        QCOMPARE(backend.rows().size(), 3);
         QVERIFY(!backend.navigate("recording"));
         backend.activate("arbitrary-command");
         QCOMPARE(backend.page(), QString("root"));
@@ -90,8 +90,9 @@ private slots:
         backend.back();
         QCOMPARE(backend.page(), QString("root"));
         backend.search("charge limit");
-        QCOMPARE(backend.rows().size(), 0); // hidden from search too while no battery supply is reported
-        backend.setToolAvailable("battery", true);
+        QCOMPARE(backend.rows().size(), 1); // always listed (and searchable), even with no battery supply reported;
+        QCOMPARE(backend.rows().first().toMap()["id"].toString(), QString("battery")); // the page explains the missing driver
+        backend.setToolAvailable("battery", false);
         backend.search("charge limit");
         QCOMPARE(backend.rows().size(), 1);
         QCOMPARE(backend.rows().first().toMap()["id"].toString(), QString("battery"));
@@ -535,9 +536,9 @@ private slots:
 
     }
 private:
-    // Stand-ins for backends/charge.sh, backends/battery.sh and backends/ssh.sh, so no test reads the
-    // backend installed on the host: "on" answers like a phone with a battery, a declared charge limit
-    // and ufw/sshd present, "off" like any other.
+    // Stand-ins for the backend scripts, so no test reads the
+    // backend installed on the host: "on" answers like a phone with a battery, a declared charge limit,
+    // ufw/sshd present and Wi-Fi/Bluetooth available, "off" like any other.
     QString stubs(const QString &name) const { return m_stubs.filePath(name); }
     QTemporaryDir m_stubs;
 };

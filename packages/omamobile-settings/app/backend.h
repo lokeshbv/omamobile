@@ -48,9 +48,9 @@ public:
     void setHomeCommand(const QStringList &command) { m_homeCommand = command; }
     Q_INVOKABLE QString icon(const QString &name) const;
     Q_INVOKABLE QStringList catalogProblems() const;
-    // A row with "requires": TOOL is shown only once that backend's `get` has said {"available":true} (the Battery
-    // row: only when a battery supply exists; its charge-limit chips appear only where the charge backend is
-    // also available). The probe calls this; so do the tests.
+    // A row with "requires": TOOL is shown only once that backend's `get` has said {"available":true} (the Wi-Fi
+    // row: only where nmcli/NetworkManager answer; the Battery row carries no "requires" and is always
+    // listed, its page explaining when no battery driver was detected). The probe calls this; so do the tests.
     void setToolAvailable(const QString &tool, bool available);
     // Where the probe finds the backend scripts; tests point it at stubs so they don't depend on the host's
     // install. The probe starts from the event loop, so set this right after construction.

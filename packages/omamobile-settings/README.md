@@ -16,17 +16,16 @@ A second page, Battery, shows the charge level, status and (where the supply
 reports them) voltage and temperature from `backends/battery.sh`, which reads
 the first `/sys/class/power_supply` supply with `type=Battery` and writes
 nothing; with no such supply the page says no battery driver was detected.
-The Battery row is shown only where that backend reports a battery (the
-catalog row's `"requires": "battery"`: Settings runs `backends/battery.sh get`
-at start, alongside the other conditional backends, and shows the row only on
-`{"available":true}`). The page also sets the charge limit (80, 85, 90, 95 or
+The Battery row is always listed, so the page itself can say so: where no
+supply has `type=Battery`, `battery.sh get` answers `{"available":false}` and
+the page explains that no battery driver was detected. Settings still runs
+`backends/battery.sh get` at start, alongside the other conditional backends,
+but the probe no longer gates the row. The page also sets the charge limit (80, 85, 90, 95 or
 100 %), shown only on a phone whose device package declares one in
 `/usr/share/omamobile/charge-limit.conf` (a line `supply=NAME`;
 omamobile-device-husky ships it for `max77759-charger`) and only while that
 supply has `charge_control_end_threshold`. Everywhere else the charge-limit
-chips stay hidden, and the backend and the helper write nothing. The row
-appears only if the battery was there when Settings started: a battery that
-shows up later needs Settings to be started again. The page
+chips stay hidden, and the backend and the helper write nothing. The page
 runs `backends/charge.sh`, which starts `omamobile-charge-limit@N.service`; the
 polkit rule `50-omamobile-charge-limit.rules` lets the active local user start
 those five instances only. The service runs `libexec/charge-limit` as root,

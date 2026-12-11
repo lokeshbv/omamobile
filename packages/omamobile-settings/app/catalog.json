@@ -30,8 +30,7 @@
         "title": "Battery",
         "detail": "Charge level and charge limit",
         "icon": "battery",
-        "page": "battery",
-        "requires": "battery"
+        "page": "battery"
       },
       {
         "id": "ssh",
