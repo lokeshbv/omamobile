@@ -33,6 +33,12 @@ install -Dm644 vendor/systemd/system/omamobile-tissot-peripherals.service \
   "$destination/usr/lib/systemd/system/omamobile-tissot-peripherals.service"
 install -Dm644 vendor/systemd/system/omamobile-clear-boot-pending.service \
   "$destination/usr/lib/systemd/system/omamobile-clear-boot-pending.service"
+install -Dm644 vendor/systemd/system/omamobile-charge-feedback.service \
+  "$destination/usr/lib/systemd/system/omamobile-charge-feedback.service"
+install -Dm644 share/sounds/omamobile/charge-connect.wav \
+  "$destination/usr/share/sounds/omamobile/charge-connect.wav"
+install -Dm644 share/sounds/omamobile/charge-disconnect.wav \
+  "$destination/usr/share/sounds/omamobile/charge-disconnect.wav"
 install -Dm644 vendor/systemd/system/rmtfs.service.d/10-omamobile-tissot-ro.conf \
   "$destination/usr/lib/systemd/system/rmtfs.service.d/10-omamobile-tissot-ro.conf"
 
@@ -68,6 +74,7 @@ for unit in \
   omamobile-tissot-wifi-nv.service \
   omamobile-tissot-peripherals.service \
   omamobile-clear-boot-pending.service \
+  omamobile-charge-feedback.service \
   rmtfs.service \
   pd-mapper.service \
   tqftpserv.service; do
