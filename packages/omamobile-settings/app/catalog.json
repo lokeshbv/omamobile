@@ -33,6 +33,14 @@
         "page": "battery"
       },
       {
+        "id": "usb",
+        "title": "USB",
+        "detail": "Use USB for — charging, networking, tethering",
+        "icon": "usb",
+        "page": "usb",
+        "requires": "usb"
+      },
+      {
         "id": "ssh",
         "title": "SSH access",
         "detail": "SSH over USB and Wi-Fi",
@@ -71,6 +79,10 @@
   },
   "ssh": {
     "title": "SSH access",
+    "rows": []
+  },
+  "usb": {
+    "title": "USB",
     "rows": []
   }
 }

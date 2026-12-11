@@ -57,6 +57,30 @@ row stays hidden (the catalog row's `"requires": "ssh"`, probed at start like
 the other conditional backends) and the backend changes nothing; ufw is
 therefore a runtime requirement of the toggle, not a package dependency, so
 a phone without it simply reports SSH unavailable.
+A USB page ("Use USB for", mirroring Android's choices) switches what the
+USB connection does: No data transfer (`charging`, the gadget is unbound
+and the cable only charges), USB networking + serial console (`ncm-acm`,
+the default), USB networking only (`ncm`), and USB tethering (`tether`,
+which shares the phone's Wi-Fi connection to the host over the same
+172.16.42.1 address). It runs `backends/usb.sh`, whose `get` is a cheap,
+side-effect-free probe of the configfs gadget (bound or not, its function
+links, the tether drop-in) and whose `set mode TOKEN` starts
+`omamobile-usb-mode@TOKEN.service`; the polkit rule
+`52-omamobile-usb-mode.rules` (shipped by the device package, with the
+helper it drives) lets the active local user start those four instances
+only. Leaving `ncm-acm` takes two taps, the second warning that it ends
+the SSH-over-USB and serial session, because the gadget rebinds. The row
+is shown only where the gadget exists (`"requires": "usb"`). The page's
+USB debugging (ADB) row is disabled with its reason: no `adbd` daemon is
+available on the phone — `android-tools` 37.0.1 ships the `adb` client
+only (`pacman -Fl android-tools` lists no `adbd`) — and the kernel has no
+FunctionFS gadget for a native one, so the backend refuses `set adb`
+rather than pretending to toggle it. A future TCP `adbd` on usb0:5555
+would need a daemon built or packaged from AOSP source, key provisioning
+under a service state directory, and a ufw rule limited to usb0; see the
+device package README. There is likewise no File transfer (MTP) choice:
+no FunctionFS MTP responder exists in the Arch repos on the phone.
+
 A Wi-Fi page shows whether the radio is on, the connected network and the
 networks NetworkManager lists (signal, secured or open, saved or new), and can
 turn the radio off and on, connect to a network and disconnect from the one

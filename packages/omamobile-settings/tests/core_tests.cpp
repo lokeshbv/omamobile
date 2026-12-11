@@ -26,6 +26,7 @@ private slots:
         const QMap<QString, QByteArray> sshAnswers{{"on", R"({"available":true,"usb":true,"wifi":false,"sshd":"active"})"}, {"off", R"({"available":false,"usb":false,"wifi":false,"sshd":"missing"})"}};
         const QMap<QString, QByteArray> wifiAnswers{{"on", R"({"available":true,"radio_on":true,"connected":{"ssid":"Home","signal":80},"networks":[{"token":"n0","ssid":"Home","signal":80,"secure":true,"known":true,"connected":true},{"token":"n1","ssid":"Cafe","signal":55,"secure":false,"known":false,"connected":false}]})"}, {"off", R"({"available":false,"radio_on":false,"connected":null,"networks":[]})"}};
         const QMap<QString, QByteArray> bluetoothAnswers{{"on", R"({"available":true,"powered":true,"discovering":false,"devices":[{"token":"d0","name":"Headphones","paired":true,"connected":true},{"token":"d1","name":"Keyboard","paired":false,"connected":false}]})"}, {"off", R"({"available":false,"powered":false,"discovering":false,"devices":[]})"}};
+        const QMap<QString, QByteArray> usbAnswers{{"on", R"({"available":true,"mode":"ncm-acm","connected":true,"udc_state":"configured","adbd":false})"}, {"off", R"({"available":false,"mode":"","connected":false,"udc_state":"","adbd":false})"}};
         for (auto it = answers.begin(); it != answers.end(); ++it) {
             QVERIFY(QDir(m_stubs.path()).mkpath(it.key()));
             QFile f(stubs(it.key()) + "/charge.sh");
@@ -43,13 +44,16 @@ private slots:
             QFile t(stubs(it.key()) + "/bluetooth.sh");
             QVERIFY(t.open(QIODevice::WriteOnly));
             t.write("printf '%s\\n' '" + bluetoothAnswers[it.key()] + "'\n");
+            QFile u(stubs(it.key()) + "/usb.sh");
+            QVERIFY(u.open(QIODevice::WriteOnly));
+            u.write("printf '%s\\n' '" + usbAnswers[it.key()] + "'\n");
         }
     }
     void probeShowsConditionalRowsOnlyWhenTheirBackendsSayAvailable() {
         Backend on;
         on.setBackendDir(stubs("on"));
         QCOMPARE(on.rows().size(), 3); // Display, Battery (always listed) and About, before the probes answer
-        QTRY_COMPARE(on.rows().size(), 6); // Display, Wi-Fi, Bluetooth, Battery, SSH access and About
+        QTRY_COMPARE(on.rows().size(), 7); // Display, Wi-Fi, Bluetooth, Battery, SSH access, USB and About
         Backend off;
         off.setBackendDir(stubs("off"));
         off.setToolAvailable("battery", true);
@@ -110,7 +114,9 @@ private slots:
         const int ssh = runner.run("ssh", {"get"});
         const int wifi = runner.run("wifi", {"get"});
         const int bluetooth = runner.run("bluetooth", {"get"});
-        QTRY_COMPARE(done.count(), 9);
+        const int usb = runner.run("usb", {"get"});
+        const int usbMode = runner.run("usb", {"set", "mode", "ncm-acm"});
+        QTRY_COMPARE(done.count(), 11);
         QMap<int, QString> errors;
         QMap<int, QVariantMap> answers;
         for (const auto &call : done) {
@@ -133,6 +139,10 @@ private slots:
         QCOMPARE(answers[wifi].value("available"), QVariant(false));
         QCOMPARE(errors[bluetooth], QString());
         QCOMPARE(answers[bluetooth].value("available"), QVariant(false));
+        // the hyphenated mode token crosses the runner: it is the helper's own token
+        QCOMPARE(errors[usb], QString());
+        QCOMPARE(errors[usbMode], QString());
+        QCOMPARE(answers[usb].value("available"), QVariant(false));
     }
     void batteryPageLoadsAndShowsTheBackendAnswer_data() {
         QTest::addColumn<QString>("stub");
@@ -240,6 +250,80 @@ private slots:
         QMetaObject::invokeMethod(page.get(), "apply", QVariant(QVariantMap{{"error", QStringLiteral("could not change SSH over Wi-Fi")}}));
         QCOMPARE(page->property("status").toString(), QString("could not change SSH over Wi-Fi"));
         QVERIFY(!page->property("confirmPending").toBool());
+    }
+    void usbPageGoesBackToRoot() {
+        Backend backend;
+        backend.setBackendDir(stubs("off"));
+        QVERIFY(backend.navigate("usb"));
+        QCOMPARE(backend.page(), QString("usb"));
+        backend.back();
+        QCOMPARE(backend.page(), QString("root"));
+    }
+    void usbPageLoadsAndShowsTheBackendAnswer_data() {
+        QTest::addColumn<QString>("stub");
+        QTest::newRow("available") << "on";
+        QTest::newRow("not available") << "off";
+    }
+    void usbPageLoadsAndShowsTheBackendAnswer() {
+        QFETCH(QString, stub);
+        ActionRunner runner;
+        runner.setBackendDir(stubs(stub));
+        Backend backend; // outlives the engine: the style singleton reads it until the engine goes
+        backend.setBackendDir(stubs(stub));
+        QQmlEngine engine;
+        engine.rootContext()->setContextProperty("backend", &backend);
+        engine.rootContext()->setContextProperty("actions", &runner);
+        QQmlComponent component(&engine, QUrl("qrc:/UsbPage.qml"));
+        std::unique_ptr<QObject> page(component.create());
+        QVERIFY2(page, qPrintable(component.errorString()));
+        // the page runs `usb get` through the runner and leaves "busy" with the stub's answer
+        QTRY_VERIFY(!page->property("busy").toBool());
+        if (stub == "on") {
+            QVERIFY(page->property("available").toBool());
+            QCOMPARE(page->property("mode").toString(), QString("ncm-acm"));
+            QVERIFY(page->property("connected").toBool());
+            QCOMPARE(page->property("udcState").toString(), QString("configured"));
+            QVERIFY(!page->property("adbd").toBool());
+            QVERIFY(page->property("status").toString().startsWith(QStringLiteral("Connected")));
+        } else {
+            QVERIFY(!page->property("available").toBool());
+            QCOMPARE(page->property("status").toString(), QString("USB is unavailable on this phone."));
+            // an unavailable page does not arm or run a mode tap or the ADB row
+            QVERIFY(QMetaObject::invokeMethod(page.get(), "tapMode", QVariant(QStringLiteral("charging"))));
+            QVERIFY(page->property("confirmMode").toString().isEmpty());
+            QVERIFY(!page->property("busy").toBool());
+            QVERIFY(QMetaObject::invokeMethod(page.get(), "toggleAdb"));
+            QVERIFY(!page->property("busy").toBool());
+        }
+        QMetaObject::invokeMethod(page.get(), "apply", QVariant(QVariantMap{{"available", true}, {"mode", QStringLiteral("ncm-acm")}, {"connected", true}, {"udc_state", QStringLiteral("configured")}, {"adbd", false}}));
+        QVERIFY(page->property("available").toBool());
+        QCOMPARE(page->property("mode").toString(), QString("ncm-acm"));
+        QVERIFY(page->property("confirmMode").toString().isEmpty());
+        // leaving ncm-acm would drop the SSH-over-USB session: two taps, the first only arms it
+        QVERIFY(QMetaObject::invokeMethod(page.get(), "tapMode", QVariant(QStringLiteral("charging"))));
+        QCOMPARE(page->property("confirmMode").toString(), QString("charging"));
+        QVERIFY(!page->property("busy").toBool());
+        QVERIFY(page->property("status").toString().contains(QStringLiteral("SSH over USB")));
+        QVERIFY(QMetaObject::invokeMethod(page.get(), "tapMode", QVariant(QStringLiteral("charging"))));
+        QTRY_VERIFY(!page->property("busy").toBool());
+        QVERIFY(page->property("confirmMode").toString().isEmpty());
+        // a switch that keeps the session is one tap (the stub answers with its canned mode)
+        QMetaObject::invokeMethod(page.get(), "apply", QVariant(QVariantMap{{"available", true}, {"mode", QStringLiteral("charging")}, {"connected", false}, {"udc_state", QStringLiteral("not attached")}, {"adbd", false}}));
+        QCOMPARE(page->property("mode").toString(), QString("charging"));
+        QVERIFY(!page->property("connected").toBool());
+        QVERIFY(QMetaObject::invokeMethod(page.get(), "tapMode", QVariant(QStringLiteral("ncm"))));
+        QVERIFY(page->property("confirmMode").toString().isEmpty());
+        QTRY_VERIFY(!page->property("busy").toBool());
+        // tapping the current mode does nothing
+        QMetaObject::invokeMethod(page.get(), "apply", QVariant(QVariantMap{{"available", true}, {"mode", QStringLiteral("ncm")}, {"connected", true}, {"udc_state", QStringLiteral("configured")}, {"adbd", false}}));
+        QVERIFY(QMetaObject::invokeMethod(page.get(), "tapMode", QVariant(QStringLiteral("ncm"))));
+        QVERIFY(!page->property("busy").toBool());
+        QMetaObject::invokeMethod(page.get(), "apply", QVariant(QVariantMap{{"error", QStringLiteral("could not change the USB mode")}}));
+        QCOMPARE(page->property("status").toString(), QString("could not change the USB mode"));
+        QVERIFY(page->property("confirmMode").toString().isEmpty());
+        // no adbd daemon on this stub: the ADB row never runs
+        QVERIFY(QMetaObject::invokeMethod(page.get(), "toggleAdb"));
+        QVERIFY(!page->property("busy").toBool());
     }
     void wifiPageGoesBackToRoot() {
         Backend backend;

@@ -10,6 +10,7 @@ build_dir=${OMAMOBILE_SETTINGS_TEST_BUILD_DIR:-"$source_dir/build/tests"}
 "$source_dir/test/ssh-backend.sh"
 "$source_dir/test/wifi-backend.sh"
 "$source_dir/test/bluetooth-backend.sh"
+"$source_dir/test/usb-backend.sh"
 mkdir -p "$build_dir"
 fixture=$(mktemp -d)
 trap 'rm -rf -- "$fixture"' EXIT HUP INT TERM

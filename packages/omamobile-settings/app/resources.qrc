@@ -6,11 +6,13 @@
     <file>DisplayPage.qml</file>
     <file>BatteryPage.qml</file>
     <file>SshPage.qml</file>
+    <file>UsbPage.qml</file>
     <file>WifiPage.qml</file>
     <file>BluetoothPage.qml</file>
     <file>icons/bluetooth.svg</file>
     <file>icons/wifi.svg</file>
     <file>icons/ssh.svg</file>
+    <file>icons/usb.svg</file>
     <file>icons/battery.svg</file>
     <file>icons/display.svg</file>
     <file>catalog.json</file>

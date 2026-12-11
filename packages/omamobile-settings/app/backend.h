@@ -74,7 +74,7 @@ private:
     QStringList m_homeCommand{"omamobile-home"};
     QFileSystemWatcher m_watcher;
     QProcess m_roundingQuery;
-    // One probe process per conditional tool ("charge", "battery", "ssh", "wifi", "bluetooth", ...), created and connected
+    // One probe process per conditional tool ("charge", "battery", "ssh", "wifi", "bluetooth", "usb", ...), created and connected
     // once each by probe(); a repeated probe() for a tool whose process is already running is a no-op.
     QMap<QString, QProcess *> m_probes;
     QSet<QString> m_availableTools;
