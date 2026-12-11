@@ -35,6 +35,12 @@ install -Dm644 vendor/systemd/system/omamobile-clear-boot-pending.service \
   "$destination/usr/lib/systemd/system/omamobile-clear-boot-pending.service"
 install -Dm644 vendor/systemd/system/omamobile-charge-feedback.service \
   "$destination/usr/lib/systemd/system/omamobile-charge-feedback.service"
+install -Dm644 vendor/systemd/system/omamobile-usb-mode.service \
+  "$destination/usr/lib/systemd/system/omamobile-usb-mode.service"
+install -Dm644 vendor/systemd/system/omamobile-usb-mode@.service \
+  "$destination/usr/lib/systemd/system/omamobile-usb-mode@.service"
+install -Dm644 vendor/polkit/52-omamobile-usb-mode.rules \
+  "$destination/usr/share/polkit-1/rules.d/52-omamobile-usb-mode.rules"
 install -Dm644 share/sounds/omamobile/charge-connect.wav \
   "$destination/usr/share/sounds/omamobile/charge-connect.wav"
 install -Dm644 share/sounds/omamobile/charge-disconnect.wav \
@@ -75,6 +81,7 @@ for unit in \
   omamobile-tissot-peripherals.service \
   omamobile-clear-boot-pending.service \
   omamobile-charge-feedback.service \
+  omamobile-usb-mode.service \
   rmtfs.service \
   pd-mapper.service \
   tqftpserv.service; do
