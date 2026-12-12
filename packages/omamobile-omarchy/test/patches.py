@@ -539,6 +539,9 @@ def lock_glance(root, ex):
     ok("XMLHttpRequest" not in glance and "curl" not in glance and "execDetached" not in glance
        and "call notifications forget" in glance and "invokeAction" not in glance,
        "real omarchy: the glance asks no network and runs no notification action, only the forget call (0023)")
+    ok("/etc/omamobile/swipe-up-unlock" in glance and "property bool swipeUnlock" in glance
+       and 'glance.lock.submitPassword("swipe-up")' in glance,
+       "real omarchy: a swipe up submits with no PIN when swipe-up unlock is on (0023)")
     ok("function darkTapWakes()" in view and "if (root.displayDark && !root.darkTapWakes()) return" in view
        and "if (lock.darkTapWakes()) {" in read(root, lock + "LockGlance.qml"),
        "real omarchy: a dark touch-only lock leaves the double tap to omamobile-doubletap (0029)")

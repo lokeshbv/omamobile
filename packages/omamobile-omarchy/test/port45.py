@@ -109,6 +109,9 @@ def actual(t, ex, version, make_root, run, ok, read, series, package, parse_qml)
     ok('objectName: "lockGlanceClock"' in glance
        and 'enabled: !glance.lock || !glance.lock.displayDark' in glance,
        'real4.5: the glance\'s clock is off while dark and on at a wake (0038)')
+    ok('/etc/omamobile/swipe-up-unlock' in glance and 'property bool swipeUnlock' in glance
+       and 'glance.lock.submitPassword("swipe-up")' in glance,
+       'real4.5: a swipe up submits with no PIN when swipe-up unlock is on (0023)')
     about = read(root, 'usr/bin/omarchy-launch-about')
     ok('layout_room()' in about and 'about_fastfetch "${logo_args[@]}"' in about
        and 'about_fastfetch "${measure_args[@]}" --pipe false' in about,

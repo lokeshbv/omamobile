@@ -22,7 +22,11 @@
 # of a wake, only wakes it, and open cards close again. Only one view shows
 # outside the short change; the other is hidden, so nothing of the PIN view
 # renders or takes touches under the glance. Fingerprint unlock is untouched
-# and works from both.
+# and works from both. With swipe-up unlock on (the Settings app's Lock page,
+# whose root helper writes /etc/omamobile/swipe-up-unlock and swaps pam_unix
+# for pam_permit in the lock PAM only), a swipe up submits to the lock instead
+# of opening the PIN view, and is accepted with no PIN. The lock still
+# engages; a typed key still opens the PIN view.
 #
 # The cards are Omarchy's NotificationCard, static as the history uses it,
 # one per notification, newest first, as many as fit above the hint (up to
@@ -225,7 +229,7 @@
 +}
 --- /dev/null
 +++ w/shell/plugins/lock/LockGlance.qml
-@@ -0,0 +1,628 @@
+@@ -0,0 +1,642 @@
 +import QtQuick
 +import Quickshell
 +import Quickshell.Io
@@ -270,6 +274,10 @@
 +  Behavior on progress { NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
 +
 +  readonly property string home: Quickshell.env("HOME")
++  // Swipe up to unlock, no PIN (the Settings app's Lock page, whose root
++  // helper writes /etc/omamobile/swipe-up-unlock beside swapping the lock
++  // PAM to pam_permit): a swipe up submits instead of opening the PIN view.
++  property bool swipeUnlock: false
 +  property bool hideText: false
 +  property bool doNotDisturb: false
 +  property string barClockFormat: ""
@@ -541,6 +549,15 @@
 +    printErrors: false
 +    onLoaded: glance.hideText = true
 +    onLoadFailed: glance.hideText = false
++    onFileChanged: reload()
++  }
++
++  FileView {
++    path: glance.active ? "/etc/omamobile/swipe-up-unlock" : ""
++    watchChanges: true
++    printErrors: false
++    onLoaded: glance.swipeUnlock = true
++    onLoadFailed: glance.swipeUnlock = false
 +    onFileChanged: reload()
 +  }
 +
@@ -834,7 +851,8 @@
 +        }
 +        var quick = Date.now() - startAt < 300 && moved < -Style.space(24)
 +        if (axis === "y" && (moved < -glance.height * 0.08 || quick)) {
-+          glance.reveal()
++          if (glance.swipeUnlock) glance.lock.submitPassword("swipe-up")
++          else glance.reveal()
 +          return
 +        }
 +        if (Math.abs(moved) < Style.space(12) && Math.abs(mouse.x - startX) < Style.space(12)) {

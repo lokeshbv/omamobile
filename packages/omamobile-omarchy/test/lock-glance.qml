@@ -190,6 +190,7 @@ Item {
       writeFile(".config/omarchy/shell.json", "")
       writeFile(".local/state/omarchy/toggles/credential-password", "")
       setSensor("")
+      setSwipeUnlock("")
       harness.width = 480
       harness.height = 1040
       harness.view = createTemporaryObject(lockComponent, harness)
@@ -201,6 +202,13 @@ Item {
     function setSensor(text) {
       var files = Quickshell.files
       files["/run/omamobile-fp-ui/state.json"] = text
+      Quickshell.files = files
+      Quickshell.diskChanged()
+    }
+    // Swipe-up unlock (0023), "" for no marker file.
+    function setSwipeUnlock(text) {
+      var files = Quickshell.files
+      files["/etc/omamobile/swipe-up-unlock"] = text
       Quickshell.files = files
       Quickshell.diskChanged()
     }
@@ -275,6 +283,16 @@ Item {
       mouseRelease(harness.view, 240, 400)
       settle()
       compare(glance().showing, false)
+    }
+
+    function test_swipe_up_unlocks_with_no_pin_when_the_setting_is_on() {
+      setSwipeUnlock("on\n")
+      tryCompare(glance(), "swipeUnlock", true, 3000)
+      swipeUp(harness.view, 240, 700)
+      settle()
+      compare(harness.submitted, ["swipe-up"], "a swipe up submits instead of opening the PIN pad")
+      compare(glance().showing, true, "the PIN view never showed")
+      compare(harness.password, "")
     }
 
     function test_digit_on_glance_is_kept() {
