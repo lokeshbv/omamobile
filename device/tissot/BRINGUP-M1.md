@@ -89,16 +89,27 @@ generated images.
 
 ## What remains
 
-- Run read-only `DEVICE=tissot bin/omamobile capture tissot-stock` and pull
-  `/firmware/image/` from the reference Slot A build (after user confirmation).
-- Cross-check captured `/proc/iomem` and live FDT against `linux-omamobile`
-  `msm8953-xiaomi-tissot.dts` `reserved-memory` regions.
-- Add eMMC (`/dev/mmcblk0*`) read-only storage-guard support before enabling
-  the `sdhci` driver in a bootable image.
-- Download and RAM-boot verified `lk2nd-msm8953.img` and first-light `boot.img`.
-- Verify `simple-framebuffer` panel detection (EBBG vs. ILITEK), touch input
-  (`evtest`), `wcn36xx` Wi-Fi/BT (`rmtfs`, `pd-mapper`, `tqftpserv`), and audio.
-- Package `omamobile-device-tissot` and design the gated Slot-B (`lk2nd` on
-  `boot_b` + `userdata`) install flow only after M1 smoke checks pass.
+Done since this runbook was written (all in [NOTES.md](NOTES.md)): the
+read-only capture and `/firmware/image/` pull; the `/proc/iomem` cross-check;
+the eMMC read-only guard in `initramfs/init`; RAM boots of `lk2nd` and the
+first-light image; display (ILITEK `ili7807` panel), touch, `wcn36xx` Wi-Fi,
+Bluetooth and Adreno 506 GPU probes; `omamobile-device-tissot`; and a
+development Slot-B boot (`lk2nd` on `boot_b`, Arch root on `userdata`, via
+`tools/tissot` — `device.conf` deliberately stays `ram-only`, so the generic
+installer still refuses tissot).
+
+Still open:
+
+- Battery and charging: upstream 7.3 has no `pmi8950` fuel gauge or SMB
+  charger driver, so `/sys/class/power_supply/` is empty. Kernel drivers are
+  being prepared in the `linux-omamobile` tree; they need on-hardware
+  verification before anything here claims them.
+- Speaker audio: the card and MAX98927 probe and the UCM2 profile applies
+  the stock mixer values, but playback is silent — the `snd-soc-sm8250`
+  path does not mux QUIN MI2S or drive the ext-PA GPIO. Kernel/DTS work.
+- Fingerprint (no mainline driver), cameras and sensors: not started.
+- A generic install path: integrating the `tools/tissot` builders into
+  `bin/omamobile` and flipping `BOOT_METHOD` only after the above and a
+  `tools/phone-smoke` pass on the Slot-B image.
 
 [NOTES.md]: NOTES.md
