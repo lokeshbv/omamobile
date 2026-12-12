@@ -41,6 +41,27 @@ install -Dm644 vendor/NetworkManager/conf.d/10-omamobile-usb.conf \
 install -Dm644 vendor/NetworkManager/conf.d/zz-omamobile-wifi-powersave.conf \
   "$destination/etc/NetworkManager/conf.d/zz-omamobile-wifi-powersave.conf"
 
+# ALSA UCM2: Xiaomi Mi A1 speaker (MAX98927 on QUIN_MI2S_RX). alsa-lib
+# probes conf.d/${CardDriver}/${CardLongName}.conf first: on the current
+# kernel CardDriver is "sdm660" and CardLongName is "Xiaomi Mi A1"
+# (verified with strace against alsaucm), so ship those exact names
+# (with spaces); sm8250 aliases cover a driver rename, and the
+# qcom-apq8016-sbc alias a future msm8953-qdsp6-sndcard kernel.
+install -Dm644 "ucm2/conf.d/sdm660/Xiaomi Mi A1.conf" \
+  "$destination/usr/share/alsa/ucm2/conf.d/sdm660/Xiaomi Mi A1.conf"
+install -Dm644 ucm2/conf.d/sdm660/sdm660.conf \
+  "$destination/usr/share/alsa/ucm2/conf.d/sdm660/sdm660.conf"
+install -Dm644 ucm2/conf.d/sm8250/XiaomiMiA1.conf \
+  "$destination/usr/share/alsa/ucm2/conf.d/sm8250/XiaomiMiA1.conf"
+install -Dm644 ucm2/conf.d/sm8250/A1.conf \
+  "$destination/usr/share/alsa/ucm2/conf.d/sm8250/A1.conf"
+install -Dm644 ucm2/conf.d/sm8250/sm8250.conf \
+  "$destination/usr/share/alsa/ucm2/conf.d/sm8250/sm8250.conf"
+install -Dm644 ucm2/conf.d/qcom-apq8016-sbc/xiaomi-tissot.conf \
+  "$destination/usr/share/alsa/ucm2/conf.d/qcom-apq8016-sbc/xiaomi-tissot.conf"
+install -Dm644 ucm2/Xiaomi/tissot/HiFi.conf \
+  "$destination/usr/share/alsa/ucm2/Xiaomi/tissot/HiFi.conf"
+
 install -d "$destination/usr/lib/systemd/system/multi-user.target.wants"
 for unit in \
   omamobile-tissot-rmtfs-links.service \
