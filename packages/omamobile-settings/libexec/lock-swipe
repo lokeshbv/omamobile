@@ -1,0 +1,112 @@
+#!/bin/bash
+# SPDX-License-Identifier: MIT
+# Swipe-up unlock for the Settings app's Lock page, run as root from
+# omamobile-lock-swipe@on|off.service (the polkit rule
+# 53-omamobile-lock-swipe.rules lets the active local user start those two
+# instances only).
+#   lock-swipe on    the lock's glance view may dismiss the lock with a swipe
+#                    up and no PIN: /etc/omamobile/swipe-up-unlock is written
+#                    (the glance reads its existence) and, in
+#                    /etc/pam.d/omarchy-lock-password only, the auth line's
+#                    pam_unix.so becomes "pam_permit.so # omamobile-swipe-unlock",
+#                    keeping the faillock and account lines as they are. The
+#                    PIN still guards sudo, polkit and SSH: their PAM files
+#                    are not touched.
+#   lock-swipe off   the marker goes, and that auth line is put back to
+#                    "pam_unix.so try_first_pass nullok".
+# The session lock itself is unchanged and still engages (at idle, at boot
+# with lock-on-start, on the power key, when the screen goes dark unlocked):
+# what changes is only that the glance's swipe up submits to it instead of
+# opening the PIN pad, and that the lock PAM accepts anything. Anything but
+# exactly one such auth line in the PAM file is refused and nothing is
+# changed. OMAMOBILE_LOCK_ROOT (test only, like OMAMOBILE_SSH_ROOT in
+# ssh-wifi) prefixes the paths.
+set -uo pipefail
+root=${OMAMOBILE_LOCK_ROOT:-}
+if [[ -n $root ]]; then [[ $root == /* && $root != / && -d $root ]] || exit 2; fi
+log() { echo "omamobile-lock-swipe: $*"; }
+
+token=${1:-}
+(( $# == 1 )) || { log "refusing: exactly one of on or off"; exit 2; }
+case $token in on|off) ;; *) log "refusing $token: only on or off"; exit 2 ;; esac
+
+pam=$root/etc/pam.d/omarchy-lock-password
+marker=$root/etc/omamobile/swipe-up-unlock
+ours='pam_permit.so # omamobile-swipe-unlock'
+[[ -f $pam ]] || { log "no lock PAM file ($pam); nothing changed"; exit 1; }
+
+# The one auth line this helper rewrites, either way round: the first auth
+# line naming pam_unix.so (off: naming ours instead). A second such line, or
+# none, is a PAM file this helper does not understand: refuse before touching
+# anything.
+auth_unix() { grep -c '^auth[[:space:]].*pam_unix\.so' "$pam" 2>/dev/null || true; }
+auth_ours() { grep -c '^auth[[:space:]].*pam_permit\.so # omamobile-swipe-unlock' "$pam" 2>/dev/null || true; }
+validated() {
+  local first
+  first=$(head -n 1 "$pam")
+  [[ $first == '#%PAM-1.0'* && $(grep -c '^account' "$pam") -ge 1 ]]
+}
+
+write_pam() {
+  # $1 is the replacement module text for the auth line.
+  local from to tmp found=0
+  if [[ $token == on ]]; then from='pam_unix\.so.*'; else from='pam_permit\.so # omamobile-swipe-unlock.*'; fi
+  to=$1
+  tmp=$(mktemp "$(dirname -- "$pam")/.omarchy-lock-password.XXXXXX") || return 1
+  {
+    while IFS= read -r line || [[ -n $line ]]; do
+      if ((found == 0)) && [[ $line == auth* && $line =~ $from ]]; then
+        # Keep everything up to the module (type and control), as it was.
+        local prefix=${line%%pam_*}
+        printf '%s%s\n' "$prefix" "$to" >> "$tmp"
+        found=1
+      else
+        printf '%s\n' "$line" >> "$tmp"
+      fi
+    done < "$pam"
+  } || { rm -f "$tmp"; return 1; }
+  ((found == 1)) || { rm -f "$tmp"; return 1; }
+  chmod 644 "$tmp" && mv -f "$tmp" "$pam"
+}
+
+write_marker() {
+  mkdir -p "${marker%/*}" || return 1
+  local tmp
+  tmp=$(mktemp "${marker%/*}/.swipe-up-unlock.XXXXXX") || return 1
+  printf 'on\n' > "$tmp" && chmod 644 "$tmp" && mv -f "$tmp" "$marker"
+}
+
+validated || { log "$pam is not a lock PAM stanza; nothing changed"; exit 1; }
+
+if [[ $token == on ]]; then
+  if [[ $(auth_ours) == 1 ]]; then
+    # Already on (an update may have rewritten the PAM file since; this puts
+    # the marker back beside the permit line and changes nothing else).
+    write_marker || { log "cannot write $marker"; exit 1; }
+    log "swipe up to unlock is on (already)"
+    exit 0
+  fi
+  [[ $(auth_unix) == 1 ]] || { log "no single pam_unix auth line in $pam; nothing changed"; exit 1; }
+  write_pam "$ours" || { log "cannot rewrite $pam; nothing changed"; exit 1; }
+  # The marker last: without it the glance still opens the PIN pad, behind
+  # which any PIN now unlocks; with it, a swipe up submits instead.
+  write_marker || { log "cannot write $marker"; exit 1; }
+  log "swipe up to unlock is on; the lock screen no longer asks for a PIN"
+else
+  if [[ $(auth_ours) == 1 ]]; then
+    :
+  elif [[ $(auth_unix) == 1 ]]; then
+    # Already off in the PAM file (perhaps an update rewrote it): only the
+    # marker may still say otherwise.
+    rm -f "$marker"
+    log "swipe up to unlock is off (already)"
+    exit 0
+  else
+    log "no single pam_unix or swipe-up auth line in $pam; nothing changed"; exit 1
+  fi
+  # The marker first: from here the glance opens the PIN pad again.
+  rm -f "$marker" || { log "cannot remove $marker"; exit 1; }
+  write_pam 'pam_unix.so try_first_pass nullok' || { log "cannot rewrite $pam"; exit 1; }
+  log "swipe up to unlock is off; the lock screen asks for a PIN again"
+fi
+exit 0

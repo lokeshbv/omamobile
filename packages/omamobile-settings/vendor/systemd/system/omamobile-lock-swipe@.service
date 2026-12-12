@@ -1,0 +1,14 @@
+# SPDX-License-Identifier: MIT
+# The Settings app's swipe-up unlock toggle: with %i = on, the lock screen's glance view
+# dismisses the lock on a swipe up and no PIN is asked (libexec/lock-swipe writes the marker
+# in /etc/omamobile and swaps pam_unix for pam_permit in the lock PAM only); off reverses it.
+# The polkit rule 53-omamobile-lock-swipe.rules lets the active local user start these
+# instances and nothing else; the script refuses any other value. Not enabled.
+[Unit]
+Description=Swipe-up unlock %i
+StartLimitIntervalSec=0
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/omamobile-settings/lock-swipe %i
+TimeoutStartSec=15

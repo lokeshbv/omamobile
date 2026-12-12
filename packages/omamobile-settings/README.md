@@ -114,6 +114,23 @@ so it does not fight `omamobile-bt-agent`, the shell session's agent that the
 quick-settings Bluetooth panel runs while it is open. A pair from Settings
 finishes for Just Works devices, or while that panel is handling the request;
 a device that asks for a code is confirmed in the quick-settings panel.
+A Lock screen page can put the lock screen on a swipe up, with no PIN (Android's "None"
+screen lock): swiping up on the glance view then opens the desktop instead of the PIN
+pad. It runs `backends/lock.sh`, which starts `omamobile-lock-swipe@on|off.service`; the
+polkit rule `53-omamobile-lock-swipe.rules` lets the active local user start those two
+instances only. The service runs `libexec/lock-swipe` as root, which writes the marker
+`/etc/omamobile/swipe-up-unlock` (the glance view reads its existence) and, in
+`/etc/pam.d/omarchy-lock-password` only, swaps that file's `pam_unix` auth line for
+`pam_permit` (marked `# omamobile-swipe-unlock`); off reverses both. The session lock
+itself is unchanged and still engages (idle, at boot, on the power key, when the screen
+goes dark unlocked), so the screen is still covered while dark and `omamobile-sleepd`
+still sleeps behind it; your PIN or password still guards sudo, polkit prompts and
+sign-in, and a fingerprint still unlocks. Turning it on takes two taps, the second
+confirming that anyone holding the phone can swipe in. Where there is no lock PAM file
+the row stays hidden (`"requires": "lock"`). An Omarchy update that rewrites the lock
+PAM file leaves the marker in place but the PIN checked again: the page then reads as
+off, and toggling on again re-applies both halves.
+
 Omarchy's existing tools continue to provide the other settings changes. Wallpaper, app management and
 recording controls are separate future contributions with their own runtime
 contracts and tests; this catalog does not offer those routes.

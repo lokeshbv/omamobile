@@ -49,6 +49,14 @@
         "requires": "ssh"
       },
       {
+        "id": "lock",
+        "title": "Lock screen",
+        "detail": "Swipe up to unlock, no PIN",
+        "icon": "lock",
+        "page": "lock",
+        "requires": "lock"
+      },
+      {
         "id": "about",
         "title": "About this device",
         "detail": "System, software and storage",
@@ -83,6 +91,10 @@
   },
   "usb": {
     "title": "USB",
+    "rows": []
+  },
+  "lock": {
+    "title": "Lock screen",
     "rows": []
   }
 }

@@ -4,7 +4,7 @@
 #include <QVariantMap>
 #include <QStringList>
 
-// Runs the source-owned backend scripts (display, charge, battery, ssh, wifi, bluetooth, usb) with a fixed argument list and no shell. Pages call run();
+// Runs the source-owned backend scripts (display, charge, battery, ssh, wifi, bluetooth, usb, lock) with a fixed argument list and no shell. Pages call run();
 // the JSON the script prints comes back through finished(), always from the event loop and never before run()
 // has returned its id. Arguments are lower-case words (a hyphen is allowed for tokens such as ncm-acm).
 class ActionRunner : public QObject {

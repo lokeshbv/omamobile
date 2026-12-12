@@ -27,6 +27,7 @@ private slots:
         const QMap<QString, QByteArray> wifiAnswers{{"on", R"({"available":true,"radio_on":true,"connected":{"ssid":"Home","signal":80},"networks":[{"token":"n0","ssid":"Home","signal":80,"secure":true,"known":true,"connected":true},{"token":"n1","ssid":"Cafe","signal":55,"secure":false,"known":false,"connected":false}]})"}, {"off", R"({"available":false,"radio_on":false,"connected":null,"networks":[]})"}};
         const QMap<QString, QByteArray> bluetoothAnswers{{"on", R"({"available":true,"powered":true,"discovering":false,"devices":[{"token":"d0","name":"Headphones","paired":true,"connected":true},{"token":"d1","name":"Keyboard","paired":false,"connected":false}]})"}, {"off", R"({"available":false,"powered":false,"discovering":false,"devices":[]})"}};
         const QMap<QString, QByteArray> usbAnswers{{"on", R"({"available":true,"mode":"ncm-acm","connected":true,"udc_state":"configured","adbd":false})"}, {"off", R"({"available":false,"mode":"","connected":false,"udc_state":"","adbd":false})"}};
+        const QMap<QString, QByteArray> lockAnswers{{"on", R"({"available":true,"swipe_up":false})"}, {"off", R"({"available":false,"swipe_up":false})"}};
         for (auto it = answers.begin(); it != answers.end(); ++it) {
             QVERIFY(QDir(m_stubs.path()).mkpath(it.key()));
             QFile f(stubs(it.key()) + "/charge.sh");
@@ -47,13 +48,16 @@ private slots:
             QFile u(stubs(it.key()) + "/usb.sh");
             QVERIFY(u.open(QIODevice::WriteOnly));
             u.write("printf '%s\\n' '" + usbAnswers[it.key()] + "'\n");
+            QFile l(stubs(it.key()) + "/lock.sh");
+            QVERIFY(l.open(QIODevice::WriteOnly));
+            l.write("printf '%s\\n' '" + lockAnswers[it.key()] + "'\n");
         }
     }
     void probeShowsConditionalRowsOnlyWhenTheirBackendsSayAvailable() {
         Backend on;
         on.setBackendDir(stubs("on"));
         QCOMPARE(on.rows().size(), 3); // Display, Battery (always listed) and About, before the probes answer
-        QTRY_COMPARE(on.rows().size(), 7); // Display, Wi-Fi, Bluetooth, Battery, SSH access, USB and About
+        QTRY_COMPARE(on.rows().size(), 8); // Display, Wi-Fi, Bluetooth, Battery, SSH access, USB, Lock screen and About
         Backend off;
         off.setBackendDir(stubs("off"));
         off.setToolAvailable("battery", true);
@@ -116,7 +120,9 @@ private slots:
         const int bluetooth = runner.run("bluetooth", {"get"});
         const int usb = runner.run("usb", {"get"});
         const int usbMode = runner.run("usb", {"set", "mode", "ncm-acm"});
-        QTRY_COMPARE(done.count(), 11);
+        const int lock = runner.run("lock", {"get"});
+        const int lockSwipe = runner.run("lock", {"set", "swipe", "on"});
+        QTRY_COMPARE(done.count(), 13);
         QMap<int, QString> errors;
         QMap<int, QVariantMap> answers;
         for (const auto &call : done) {
@@ -143,6 +149,10 @@ private slots:
         QCOMPARE(errors[usb], QString());
         QCOMPARE(errors[usbMode], QString());
         QCOMPARE(answers[usb].value("available"), QVariant(false));
+        QCOMPARE(errors[lock], QString());
+        QCOMPARE(answers[lock].value("available"), QVariant(false));
+        QCOMPARE(errors[lockSwipe], QString());
+        QCOMPARE(answers[lockSwipe].value("swipe_up"), QVariant(false));
     }
     void batteryPageLoadsAndShowsTheBackendAnswer_data() {
         QTest::addColumn<QString>("stub");
@@ -249,6 +259,68 @@ private slots:
         QVERIFY(!page->property("usb").toBool());
         QMetaObject::invokeMethod(page.get(), "apply", QVariant(QVariantMap{{"error", QStringLiteral("could not change SSH over Wi-Fi")}}));
         QCOMPARE(page->property("status").toString(), QString("could not change SSH over Wi-Fi"));
+        QVERIFY(!page->property("confirmPending").toBool());
+    }
+    void lockPageGoesBackToRoot() {
+        Backend backend;
+        backend.setBackendDir(stubs("off"));
+        QVERIFY(backend.navigate("lock"));
+        QCOMPARE(backend.page(), QString("lock"));
+        backend.back();
+        QCOMPARE(backend.page(), QString("root"));
+        backend.search("Lock screen");
+        QCOMPARE(backend.rows().size(), 0); // hidden from search too while no lock PAM file is reported
+        backend.setToolAvailable("lock", true);
+        backend.search("Lock screen");
+        QCOMPARE(backend.rows().size(), 1);
+        QCOMPARE(backend.rows().first().toMap()["id"].toString(), QString("lock"));
+    }
+    void lockPageLoadsAndShowsTheBackendAnswer_data() {
+        QTest::addColumn<QString>("stub");
+        QTest::newRow("available") << "on";
+        QTest::newRow("not available") << "off";
+    }
+    void lockPageLoadsAndShowsTheBackendAnswer() {
+        QFETCH(QString, stub);
+        ActionRunner runner;
+        runner.setBackendDir(stubs(stub));
+        Backend backend; // outlives the engine: the style singleton reads it until the engine goes
+        backend.setBackendDir(stubs(stub));
+        QQmlEngine engine;
+        engine.rootContext()->setContextProperty("backend", &backend);
+        engine.rootContext()->setContextProperty("actions", &runner);
+        QQmlComponent component(&engine, QUrl("qrc:/LockPage.qml"));
+        std::unique_ptr<QObject> page(component.create());
+        QVERIFY2(page, qPrintable(component.errorString()));
+        // the page runs `lock get` through the runner and leaves "busy" with the stub's answer
+        QTRY_VERIFY(!page->property("busy").toBool());
+        if (stub == "on") {
+            QVERIFY(page->property("available").toBool());
+            QVERIFY(!page->property("swipeUp").toBool());
+            QVERIFY(page->property("status").toString().startsWith("Off: the lock screen asks"));
+        } else {
+            QVERIFY(!page->property("available").toBool());
+            QCOMPARE(page->property("status").toString(), QString("Lock settings are unavailable on this phone."));
+            // an unavailable page does not arm or run the toggle
+            QVERIFY(QMetaObject::invokeMethod(page.get(), "toggle"));
+            QVERIFY(!page->property("confirmPending").toBool());
+            QVERIFY(!page->property("busy").toBool());
+        }
+        QMetaObject::invokeMethod(page.get(), "apply", QVariant(QVariantMap{{"available", true}, {"swipe_up", false}}));
+        QVERIFY(page->property("available").toBool());
+        QVERIFY(!page->property("confirmPending").toBool());
+        // two taps: the first only arms the confirmation, the second runs the backend
+        QVERIFY(QMetaObject::invokeMethod(page.get(), "toggle"));
+        QVERIFY(page->property("confirmPending").toBool());
+        QVERIFY(!page->property("busy").toBool());
+        QVERIFY(QMetaObject::invokeMethod(page.get(), "toggle"));
+        QTRY_VERIFY(!page->property("busy").toBool());
+        QVERIFY(!page->property("confirmPending").toBool());
+        QMetaObject::invokeMethod(page.get(), "apply", QVariant(QVariantMap{{"available", true}, {"swipe_up", true}}));
+        QVERIFY(page->property("swipeUp").toBool());
+        QVERIFY(page->property("status").toString().startsWith("On: swiping up on the lock screen"));
+        QMetaObject::invokeMethod(page.get(), "apply", QVariant(QVariantMap{{"error", QStringLiteral("could not change swipe-up unlock")}}));
+        QCOMPARE(page->property("status").toString(), QString("could not change swipe-up unlock"));
         QVERIFY(!page->property("confirmPending").toBool());
     }
     void usbPageGoesBackToRoot() {
@@ -622,7 +694,7 @@ private slots:
 private:
     // Stand-ins for the backend scripts, so no test reads the
     // backend installed on the host: "on" answers like a phone with a battery, a declared charge limit,
-    // ufw/sshd present and Wi-Fi/Bluetooth available, "off" like any other.
+    // ufw/sshd present, Wi-Fi/Bluetooth available and a lock PAM file, "off" like any other.
     QString stubs(const QString &name) const { return m_stubs.filePath(name); }
     QTemporaryDir m_stubs;
 };
