@@ -25,6 +25,7 @@ OMAMOBILE_TISSOT_BLOBS=none ./install "$tmp/root" "$tmp/build"
 [[ -f $tmp/root/usr/lib/systemd/system/omamobile-tissot-peripherals.service ]]
 [[ -f $tmp/root/usr/lib/systemd/system/omamobile-clear-boot-pending.service ]]
 [[ -x $tmp/root/usr/bin/omamobile-charge-feedback ]]
+[[ -x $tmp/root/usr/bin/omamobile-charge-vibrate ]]
 [[ -f $tmp/root/usr/lib/systemd/system/omamobile-charge-feedback.service ]]
 [[ -L $tmp/root/usr/lib/systemd/system/multi-user.target.wants/omamobile-charge-feedback.service ]]
 [[ -f $tmp/root/usr/lib/systemd/system/omamobile-gpu-pm.service ]]
@@ -76,6 +77,21 @@ grep -q 'KeepConfiguration=yes' "$tmp/root/usr/lib/systemd/network/20-usb-gadget
 [[ -f $tmp/root/usr/share/alsa/ucm2/Xiaomi/tissot/HiFi.conf ]]
 grep -q 'QUIN_MI2S_RX Audio Mixer MultiMedia3' "$tmp/root/usr/share/alsa/ucm2/Xiaomi/tissot/HiFi.conf"
 grep -q "name='Digital Volume' 56" "$tmp/root/usr/share/alsa/ucm2/Xiaomi/tissot/HiFi.conf"
+# Capture devices: built-in Mic (AMIC1->ADC1) and HeadsetMic
+# (AMIC2->ADC2 INP2) on the MultiMedia2 frontend / TERT_MI2S_TX
+# backend, BE fixup 48 kHz/2ch. No invented "DEC1 Volume" control.
+grep -q 'SectionDevice."Mic"' "$tmp/root/usr/share/alsa/ucm2/Xiaomi/tissot/HiFi.conf"
+grep -q 'SectionDevice."HeadsetMic"' "$tmp/root/usr/share/alsa/ucm2/Xiaomi/tissot/HiFi.conf"
+grep -q "name='MultiMedia2 Mixer TERT_MI2S_TX' 1" "$tmp/root/usr/share/alsa/ucm2/Xiaomi/tissot/HiFi.conf"
+grep -q "name='DEC1 MUX' 'ADC1'" "$tmp/root/usr/share/alsa/ucm2/Xiaomi/tissot/HiFi.conf"
+grep -q "name='CIC1 MUX' 'AMIC'" "$tmp/root/usr/share/alsa/ucm2/Xiaomi/tissot/HiFi.conf"
+grep -q "name='ADC1 Volume' 6" "$tmp/root/usr/share/alsa/ucm2/Xiaomi/tissot/HiFi.conf"
+grep -q "name='DEC1 MUX' 'ADC2'" "$tmp/root/usr/share/alsa/ucm2/Xiaomi/tissot/HiFi.conf"
+grep -q "name='ADC2 MUX' 'INP2'" "$tmp/root/usr/share/alsa/ucm2/Xiaomi/tissot/HiFi.conf"
+grep -q "name='ADC2 Volume' 6" "$tmp/root/usr/share/alsa/ucm2/Xiaomi/tissot/HiFi.conf"
+grep -q 'CapturePCM "hw:${CardId},1"' "$tmp/root/usr/share/alsa/ucm2/Xiaomi/tissot/HiFi.conf"
+if grep -q "name='DEC1 Volume'" "$tmp/root/usr/share/alsa/ucm2/Xiaomi/tissot/HiFi.conf"; then
+  echo "FAIL: HiFi.conf sets nonexistent DEC1 Volume control" >&2; exit 1; fi
 
 if [[ -f ../../device/tissot/device.conf ]]; then
   cmp -s device.conf ../../device/tissot/device.conf || { echo "not ok - device.conf drifted from descriptor" >&2; exit 1; }
