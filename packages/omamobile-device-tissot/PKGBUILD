@@ -1,0 +1,28 @@
+# SPDX-License-Identifier: MIT
+pkgver=0.1.0
+# Maintainer: Lokesh <lokesh@omamobile.local>
+pkgname=omamobile-device-tissot
+pkgver=$(cat "${startdir:-.}/version")
+pkgrel=1
+pkgdesc="Omamobile support for the Xiaomi Mi A1 (tissot): storage guard, USB networking, Qualcomm services, and offline firmware bundling"
+arch=(aarch64)
+url="https://github.com/derekross/omamobile"
+license=(MIT)
+depends=(bash systemd omamobile-keyring rmtfs pd-mapper tqftpserv)
+provides=(omamobile-device)
+conflicts=(omamobile-device)
+backup=(etc/pacman.d/omamobile-mirrorlist etc/NetworkManager/conf.d/zz-omamobile-wifi-powersave.conf)
+install=omamobile-device-tissot.install
+makedepends=(gcc)
+
+build() {
+  "$startdir/build" "$srcdir/build"
+}
+
+check() {
+  "$startdir/test/all"
+}
+
+package() {
+  "$startdir/install" "$pkgdir" "$srcdir/build"
+}

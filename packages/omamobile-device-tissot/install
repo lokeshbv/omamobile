@@ -1,0 +1,141 @@
+#!/bin/bash
+# SPDX-License-Identifier: MIT
+set -euo pipefail
+cd -- "$(dirname -- "${BASH_SOURCE[0]}")"
+destination=${1:?Usage: ./install DESTDIR [BUILDDIR]}
+build=${2:-build}
+[[ $destination == /* && $destination != "/" ]] || { echo "Use an absolute staging directory" >&2; exit 1; }
+
+for file in bin/*; do install -Dm755 "$file" "$destination/usr/bin/${file##*/}"; done
+install -Dm755 "$build/reboot-to" "$destination/usr/bin/reboot-to"
+
+install -Dm644 vendor/udev/rules.d/10-omamobile-storage.rules \
+  "$destination/usr/lib/udev/rules.d/10-omamobile-storage.rules"
+install -Dm644 vendor/udev/rules.d/20-omamobile-tissot-hardware.rules \
+  "$destination/usr/lib/udev/rules.d/20-omamobile-tissot-hardware.rules"
+install -Dm644 vendor/modprobe.d/omamobile-tissot-timing.conf \
+  "$destination/usr/lib/modprobe.d/omamobile-tissot-timing.conf"
+
+install -Dm644 vendor/systemd/network/20-usb-gadget.network \
+  "$destination/usr/lib/systemd/network/20-usb-gadget.network"
+install -Dm644 vendor/systemd/logind.conf.d/10-omamobile-power-key.conf \
+  "$destination/usr/lib/systemd/logind.conf.d/10-omamobile-power-key.conf"
+install -Dm644 vendor/systemd/sleep.conf.d/10-omamobile.conf \
+  "$destination/usr/lib/systemd/sleep.conf.d/10-omamobile.conf"
+install -Dm644 vendor/systemd/system.conf.d/10-omamobile-watchdog.conf \
+  "$destination/usr/lib/systemd/system.conf.d/10-omamobile-watchdog.conf"
+
+install -Dm644 vendor/systemd/system/omamobile-tissot-rmtfs-links.service \
+  "$destination/usr/lib/systemd/system/omamobile-tissot-rmtfs-links.service"
+install -Dm644 vendor/systemd/system/omamobile-tissot-wifi-nv.service \
+  "$destination/usr/lib/systemd/system/omamobile-tissot-wifi-nv.service"
+install -Dm644 vendor/systemd/system/omamobile-tissot-peripherals.service \
+  "$destination/usr/lib/systemd/system/omamobile-tissot-peripherals.service"
+install -Dm644 vendor/systemd/system/omamobile-clear-boot-pending.service \
+  "$destination/usr/lib/systemd/system/omamobile-clear-boot-pending.service"
+install -Dm644 vendor/systemd/system/rmtfs.service.d/10-omamobile-tissot-ro.conf \
+  "$destination/usr/lib/systemd/system/rmtfs.service.d/10-omamobile-tissot-ro.conf"
+
+install -Dm644 vendor/NetworkManager/conf.d/10-omamobile-usb.conf \
+  "$destination/usr/lib/NetworkManager/conf.d/10-omamobile-usb.conf"
+install -Dm644 vendor/NetworkManager/conf.d/zz-omamobile-wifi-powersave.conf \
+  "$destination/etc/NetworkManager/conf.d/zz-omamobile-wifi-powersave.conf"
+
+install -d "$destination/usr/lib/systemd/system/multi-user.target.wants"
+for unit in \
+  omamobile-tissot-rmtfs-links.service \
+  omamobile-tissot-wifi-nv.service \
+  omamobile-tissot-peripherals.service \
+  omamobile-clear-boot-pending.service \
+  rmtfs.service \
+  pd-mapper.service \
+  tqftpserv.service; do
+  ln -sfn "../$unit" \
+    "$destination/usr/lib/systemd/system/multi-user.target.wants/$unit"
+done
+
+install -d "$destination/usr/lib/firmware/wlan/prima"
+ln -sfn /run/omamobile/WCNSS_qcom_wlan_nv.bin \
+  "$destination/usr/lib/firmware/wlan/prima/WCNSS_qcom_wlan_nv.bin"
+
+install -d "$destination/etc/systemd/system"
+ln -sfn /dev/null "$destination/etc/systemd/system/systemd-firstboot.service"
+
+install -Dm644 device.conf "$destination/usr/share/omamobile/device.conf"
+install -Dm644 etc/omamobile-mirrorlist "$destination/etc/pacman.d/omamobile-mirrorlist"
+install -Dm644 LICENSE "$destination/usr/share/licenses/omamobile-device-tissot/LICENSE"
+install -Dm644 version "$destination/usr/share/omamobile/device-tissot/version"
+
+# Bundle extracted vendor & modem_a firmware locally at package build time
+# without committing redistributable binaries to the repository.
+blobs_mode=${OMAMOBILE_TISSOT_BLOBS:-auto}
+blobs_dir=${TISSOT_BLOBS_DIR:-${HOME:-/root}/android/reference/tissot-blobs}
+
+if [[ $blobs_mode != none ]]; then
+  if [[ ! -f $blobs_dir/modem/wcnss.mdt || ! -f $blobs_dir/firmware/a506_zap.mdt ]]; then
+    if [[ $blobs_mode == require ]]; then
+      echo "tissot blobs not found under $blobs_dir (set TISSOT_BLOBS_DIR or OMAMOBILE_TISSOT_BLOBS=none for offline tests)" >&2
+      exit 1
+    fi
+    echo "warning: tissot blobs not found under $blobs_dir; skipping firmware staging" >&2
+    blobs_mode=none
+  fi
+fi
+
+if [[ $blobs_mode != none ]]; then
+
+  fw_root="$destination/usr/lib/firmware"
+  fw_dev="$fw_root/qcom/msm8953/xiaomi/tissot"
+  install -d "$fw_dev" "$fw_root/qcom/venus-4.2" "$fw_root/wlan/prima"
+
+  # 52 modem_a blobs (adsp, mba, modem, venus, wcnss)
+  shopt -s nullglob
+  modem_files=(
+    "$blobs_dir"/modem/adsp.*
+    "$blobs_dir"/modem/modem.*
+    "$blobs_dir"/modem/venus.*
+    "$blobs_dir"/modem/wcnss.*
+    "$blobs_dir"/modem/mba.mbn
+  )
+  zap_files=("$blobs_dir"/firmware/a506_zap.*)
+  adreno_files=("$blobs_dir"/firmware/a530_*.fw)
+  wlan_files=(
+    "$blobs_dir"/firmware/wlan/prima/WCNSS_qcom_cfg.ini
+    "$blobs_dir"/firmware/wlan/prima/WCNSS_cfg.dat
+  )
+  shopt -u nullglob
+
+  (( ${#modem_files[@]} == 52 )) || {
+    echo "expected 52 modem_a blobs under $blobs_dir/modem, found ${#modem_files[@]}" >&2
+    exit 1
+  }
+  (( ${#zap_files[@]} == 4 )) || {
+    echo "expected 4 a506_zap blobs under $blobs_dir/firmware, found ${#zap_files[@]}" >&2
+    exit 1
+  }
+
+  for f in "${modem_files[@]}" "${zap_files[@]}"; do
+    base=${f##*/}
+    install -Dm644 "$f" "$fw_dev/$base"
+  done
+  for f in "${adreno_files[@]}"; do
+    install -Dm644 "$f" "$fw_root/qcom/${f##*/}"
+  done
+  for f in "${wlan_files[@]}"; do
+    [[ -f $f ]] && install -Dm644 "$f" "$fw_root/wlan/prima/${f##*/}"
+  done
+
+  # Relative symlinks at default upstream driver search paths
+  for f in "$fw_dev"/a506_zap.*; do
+    base=${f##*/}
+    ln -sfn "msm8953/xiaomi/tissot/$base" "$fw_root/qcom/$base"
+  done
+  for f in "$fw_dev"/venus.*; do
+    base=${f##*/}
+    ln -sfn "../msm8953/xiaomi/tissot/$base" "$fw_root/qcom/venus-4.2/$base"
+  done
+  for f in "$fw_dev"/adsp.* "$fw_dev"/modem.* "$fw_dev"/mba.mbn; do
+    base=${f##*/}
+    ln -sfn "qcom/msm8953/xiaomi/tissot/$base" "$fw_root/$base"
+  done
+fi
