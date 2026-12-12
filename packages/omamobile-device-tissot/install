@@ -35,6 +35,8 @@ install -Dm644 vendor/systemd/system/omamobile-clear-boot-pending.service \
   "$destination/usr/lib/systemd/system/omamobile-clear-boot-pending.service"
 install -Dm644 vendor/systemd/system/omamobile-charge-feedback.service \
   "$destination/usr/lib/systemd/system/omamobile-charge-feedback.service"
+install -Dm644 vendor/systemd/system/omamobile-gpu-pm.service \
+  "$destination/usr/lib/systemd/system/omamobile-gpu-pm.service"
 install -Dm644 vendor/systemd/system/omamobile-usb-mode.service \
   "$destination/usr/lib/systemd/system/omamobile-usb-mode.service"
 install -Dm644 vendor/systemd/system/omamobile-usb-mode@.service \
@@ -81,6 +83,7 @@ for unit in \
   omamobile-tissot-peripherals.service \
   omamobile-clear-boot-pending.service \
   omamobile-charge-feedback.service \
+  omamobile-gpu-pm.service \
   omamobile-usb-mode.service \
   rmtfs.service \
   pd-mapper.service \

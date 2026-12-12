@@ -27,6 +27,11 @@ OMAMOBILE_TISSOT_BLOBS=none ./install "$tmp/root" "$tmp/build"
 [[ -x $tmp/root/usr/bin/omamobile-charge-feedback ]]
 [[ -f $tmp/root/usr/lib/systemd/system/omamobile-charge-feedback.service ]]
 [[ -L $tmp/root/usr/lib/systemd/system/multi-user.target.wants/omamobile-charge-feedback.service ]]
+[[ -f $tmp/root/usr/lib/systemd/system/omamobile-gpu-pm.service ]]
+[[ -L $tmp/root/usr/lib/systemd/system/multi-user.target.wants/omamobile-gpu-pm.service ]]
+grep -qF 'autosuspend_delay_ms' "$tmp/root/usr/lib/systemd/system/omamobile-gpu-pm.service" &&
+  grep -qF 'min_freq' "$tmp/root/usr/lib/systemd/system/omamobile-gpu-pm.service" ||
+  { echo "FAIL: gpu-pm unit: autosuspend delay + devfreq floor" >&2; exit 1; }
 # USB mode switching: helper, boot-apply and template units, polkit rule, wants link
 [[ -x $tmp/root/usr/bin/omamobile-usb-mode ]]
 [[ -f $tmp/root/usr/lib/systemd/system/omamobile-usb-mode.service ]]
