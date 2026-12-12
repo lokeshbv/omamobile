@@ -1,0 +1,39 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
+# Program the LPASS mic-iomux register (0xc051000) bits 21+1
+# (TERT-MI2S WS-slave + TLMM SCLK enable) that the sm8250 machine
+# driver does not set (upstream apq8016_sbc does; our port only wired
+# quin-iomux). Without these bits every analog mic inputpath records
+# loud structured garbage. Runtime workaround until the kernel patch
+# (tissot-patches/wcd/capture-0003) lands in a kernel build; the
+# register resets on reboot, hence this boot service. Idempotent:
+# only ever sets the two bits, preserving all other values.
+import mmap
+import os
+import struct
+import sys
+
+ADDR = 0xC051000
+MASK = 0x200002  # BIT(21) MIC_CTRL_TER_WS_SLAVE_SEL | BIT(1) MIC_CTRL_TLMM_SCLK_EN
+
+
+def main():
+    try:
+        fd = os.open("/dev/mem", os.O_RDWR)
+    except OSError:
+        return 0
+    try:
+        with mmap.mmap(fd, 0x1000, offset=ADDR,
+                       prot=mmap.PROT_READ | mmap.PROT_WRITE) as m:
+            old = struct.unpack("<I", m[:4])[0]
+            if old & MASK != MASK:
+                m[:4] = struct.pack("<I", old | MASK)
+    except (OSError, struct.error, ValueError):
+        pass
+    finally:
+        os.close(fd)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
