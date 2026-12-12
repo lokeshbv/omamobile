@@ -1,11 +1,14 @@
 #!/bin/bash
 # SPDX-License-Identifier: MIT
-# Play a short sound (and vibrate, when a vibrator LED exists) on USB
-# charge connect/disconnect, like stock Android's charge feedback.
+# Play a short sound and a vibration pulse on USB charge
+# connect/disconnect, like stock Android's charge feedback.
 # Watches the online property of the USB/AC power supply (tissot:
-# qcom-smbchg-usb). Sound goes through the user's PipeWire session;
-# with no session running it is silently skipped. The vibrator hook
-# is a no-op until a haptics driver exposes an LED-class vibrator.
+# qcom-smbchg-usb; any source SDP/CDP/DCP counts as connected).
+# Sound goes through the user's PipeWire session; with no session
+# running it is silently skipped. Vibration goes through a vibrator
+# LED when one exists, else the FF haptics helper
+# (omamobile-charge-vibrate, PMI8950 spmi-haptics on tissot).
+# Both fire independently: a missing .wav never suppresses the buzz.
 set -u
 
 SOUND_DIR=${OMAMOBILE_CHARGE_SOUND_DIR:-/usr/share/sounds/omamobile}
@@ -33,19 +36,23 @@ read_online() {
 }
 
 vibrate() {
-  local d
+  local d found=0
   for d in /sys/class/leds/*vibrator*; do
     [[ -e $d/brightness ]] || continue
+    found=1
     echo 255 > "$d/brightness" 2>/dev/null || continue
     sleep 0.15
     echo 0 > "$d/brightness" 2>/dev/null || true
   done
+  # FF haptics (tissot PMI8950): pulse when no vibrator LED fired.
+  if [[ $found == 0 && -x /usr/bin/omamobile-charge-vibrate ]]; then
+    /usr/bin/omamobile-charge-vibrate || true
+  fi
 }
 
 play() {
   local wav=$1
-  [[ -f $wav ]] || return 0
-  if [[ -S $RUNTIME_DIR/pipewire-0 ]] && command -v pw-play >/dev/null 2>&1; then
+  if [[ -f $wav && -S $RUNTIME_DIR/pipewire-0 ]] && command -v pw-play >/dev/null 2>&1; then
     runuser -u "$USER_NAME" -- env XDG_RUNTIME_DIR="$RUNTIME_DIR" \
       pw-play "$wav" >/dev/null 2>&1 || true
   fi
