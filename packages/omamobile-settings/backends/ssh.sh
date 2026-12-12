@@ -27,7 +27,17 @@ get() {
   if ! command -v ufw >/dev/null 2>&1; then
     available=false
   else
+    # `ufw status` needs root ("ERROR: You need to be root to run this
+    # script" as a normal user, verified on device 2026-12-12 — without this
+    # the page always reported wifi:false and could only ever turn ON).
+    # This device runs the backend as the local user with passwordless sudo
+    # (the image's sudoers.d entry); sudo -n fails fast where that is absent,
+    # and the plain call already worked in the stubbed tests.
     status=$(LC_ALL=C ufw status 2>/dev/null || true)
+    case $(printf '%s\n' "$status" | head -n 1) in
+      "Status: active"|"Status: inactive") ;;
+      *) status=$(LC_ALL=C sudo -n ufw status 2>/dev/null || true) ;;
+    esac
     if [[ $(printf '%s\n' "$status" | head -n 1) == "Status: active" ]]; then
       while IFS= read -r line; do
         [[ $line =~ 22(/tcp)?[[:space:]]+on[[:space:]]+([A-Za-z0-9_.-]+) ]] || continue
