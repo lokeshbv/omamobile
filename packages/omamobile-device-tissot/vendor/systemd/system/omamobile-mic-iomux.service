@@ -1,0 +1,13 @@
+# SPDX-License-Identifier: MIT
+[Unit]
+Description=Program LPASS mic-iomux for TERT-MI2S capture (tissot runtime workaround)
+After=sysinit.target
+ConditionPathExists=/usr/bin/omamobile-mic-iomux-fix
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/omamobile-mic-iomux-fix
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target
