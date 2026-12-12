@@ -39,6 +39,8 @@ install -Dm644 vendor/systemd/system/omamobile-gpu-pm.service \
   "$destination/usr/lib/systemd/system/omamobile-gpu-pm.service"
 install -Dm644 vendor/systemd/system/omamobile-mic-iomux.service \
   "$destination/usr/lib/systemd/system/omamobile-mic-iomux.service"
+install -d "$destination/usr/lib/systemd/system-sleep"
+ln -sfn /usr/bin/omamobile-sleep "$destination/usr/lib/systemd/system-sleep/omamobile"
 install -Dm644 vendor/systemd/system/omamobile-usb-mode.service \
   "$destination/usr/lib/systemd/system/omamobile-usb-mode.service"
 install -Dm644 vendor/systemd/system/omamobile-usb-mode@.service \
