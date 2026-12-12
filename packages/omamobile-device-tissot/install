@@ -33,6 +33,15 @@ install -Dm644 vendor/systemd/system/omamobile-tissot-peripherals.service \
   "$destination/usr/lib/systemd/system/omamobile-tissot-peripherals.service"
 install -Dm644 vendor/systemd/system/omamobile-clear-boot-pending.service \
   "$destination/usr/lib/systemd/system/omamobile-clear-boot-pending.service"
+install -Dm644 vendor/systemd/system/omamobile-charge-feedback.service \
+  "$destination/usr/lib/systemd/system/omamobile-charge-feedback.service"
+# Charge-feedback tones are synthesized here so no binary audio is
+# committed: ascending for connect, descending for disconnect.
+install -d "$destination/usr/share/sounds/omamobile"
+python3 src/charge-tone.py \
+  "$destination/usr/share/sounds/omamobile/charge-connect.wav" 880 1318
+python3 src/charge-tone.py \
+  "$destination/usr/share/sounds/omamobile/charge-disconnect.wav" 1318 880
 install -Dm644 vendor/systemd/system/rmtfs.service.d/10-omamobile-tissot-ro.conf \
   "$destination/usr/lib/systemd/system/rmtfs.service.d/10-omamobile-tissot-ro.conf"
 
@@ -68,6 +77,7 @@ for unit in \
   omamobile-tissot-wifi-nv.service \
   omamobile-tissot-peripherals.service \
   omamobile-clear-boot-pending.service \
+  omamobile-charge-feedback.service \
   rmtfs.service \
   pd-mapper.service \
   tqftpserv.service; do
