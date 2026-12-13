@@ -295,3 +295,134 @@ out=$(sleepd check) || fail "check: DPMS-off monitor with full JSON allows sleep
 rm -f "$F/jq"
 fake hyprctl '[[ $1 == monitors ]] && printf "[{\"dpmsStatus\": %s}]\n" "$(cat "$T/dpms")"'
 echo "ok - sleepd: check names what stops sleep and skips jq on a lit monitor"
+
+# Late-arming /sys/power/wakeup_count via OMAMOBILE_SYS_POWER_DIR:
+# never written while a refusal holds or during check; read and written back
+# right before systemctl suspend once all checks pass; write failure
+# (concurrent wakeup event) skips suspend cleanly.
+P=$t/power
+mkdir -p "$P/suspend_stats"
+reset_power() {
+  reset
+  echo 0 >"$P/suspend_stats/success"
+  echo 0 >"$P/suspend_stats/fail"
+  rm -f "$P/wakeup_count" "$P/last_failed_dev" "$P/suspend_stats/last_failed_dev" "$P/pm_wakeup_irq" "$t/wc_seen"
+}
+watch_p() {
+  env HOME="$t/home" PATH="$F:$PATH" OMAMOBILE_SLEEP_SYSFS="$t/sys" OMAMOBILE_SYS_POWER_DIR="$P" \
+    OMAMOBILE_SLEEP_PROCFS="$t/proc" OMAMOBILE_SLEEP_CLOCK="$t/clock" OMAMOBILE_SLEEPD_STOP_AT=$((1000 + $1)) \
+    "${@:2}" bash "$here/bin/omamobile-sleepd" >"$t/out" 2>&1
+}
+sleepd_p() {
+  env HOME="$t/home" PATH="$F:$PATH" OMAMOBILE_SLEEP_SYSFS="$t/sys" OMAMOBILE_SYS_POWER_DIR="$P" \
+    OMAMOBILE_SLEEP_PROCFS="$t/proc" OMAMOBILE_SLEEP_CLOCK="$t/clock" bash "$here/bin/omamobile-sleepd" "$@"
+}
+
+# Refused (SSH open) and `check`: wakeup_count is never written.
+reset_power
+printf ' 42 \n' >"$P/wakeup_count"
+echo "0 0 172.16.42.1:22 172.16.42.2:51234" >"$t/ssh"
+watch_p 80
+[[ $(suspends) == 0 ]] || fail "wakeup_count: no sleep while SSH is open"
+[[ $(cat "$P/wakeup_count") == " 42 " ]] || fail "wakeup_count must never be written when refused (got '$(cat "$P/wakeup_count")')"
+sleepd_p check >/dev/null && fail "wakeup_count: check refuses with SSH open"
+[[ $(cat "$P/wakeup_count") == " 42 " ]] || fail "wakeup_count must never be written during check"
+
+# All checks pass: wakeup_count is read and written back right before systemctl suspend.
+reset_power
+printf ' 42 \n' >"$P/wakeup_count"
+fake systemctl 'echo "systemctl $* at $(cat "$T/clock")" >>"$T/log"
+case "$*" in
+  suspend)
+    cat "$T/power/wakeup_count" >"$T/wc_seen"
+    echo $(( $(cat "$T/power/suspend_stats/success") + 1 )) >"$T/power/suspend_stats/success"
+    echo 145 >"$T/power/pm_wakeup_irq"
+    echo $(( $(cat "$T/clock") + 600 )) >"$T/clock"
+    exit 0 ;;
+esac'
+watch_p 80
+[[ $(suspends) -ge 1 ]] || fail "wakeup_count: sleeps when all checks pass"
+[[ $(cat "$t/wc_seen") == "42" ]] || fail "wakeup_count was not written back right before systemctl suspend (saw '$(cat "$t/wc_seen" 2>/dev/null)')"
+
+# Concurrent wakeup event (write rejected): skip suspend cleanly, do not call systemctl suspend.
+reset_power
+printf '77\n' >"$P/wakeup_count"
+fake omarchy-shell '[[ "$*" == "lock status" ]] && printf "{\"locked\":true,\"secure\":%s}\n" "$(cat "$T/secure")"
+if [[ "$*" == "lock dark" ]]; then
+  echo "omarchy-shell lock dark at $(cat "$T/clock")" >>"$T/log"
+  ln -sf /dev/full "$T/power/wakeup_count"
+fi
+true'
+watch_p 50
+[[ $(suspends) == 0 ]] || fail "wakeup_count write rejection must skip systemctl suspend"
+grep -c 'wakeup event arrived before suspend (wakeup_count 77 rejected): skipping' "$t/out" >/dev/null \
+  || fail "wakeup_count write rejection is logged"
+[[ $(cat "$P/suspend_stats/fail") == 0 ]] || fail "wakeup_count skip does not increment suspend_stats/fail"
+
+# Restore standard omarchy-shell stub.
+fake omarchy-shell '[[ "$*" == "lock status" ]] && echo x >>"$T/lockcalls" && printf "{\"locked\":true,\"secure\":%s}\n" "$(cat "$T/secure")"
+[[ "$*" == "lock dark" ]] && echo "omarchy-shell lock dark at $(cat "$T/clock")" >>"$T/log"
+true'
+
+# Non-writable wakeup_count (0444, like 0644 root:root for a user service) degrades gracefully.
+if [[ $(id -u) != 0 ]]; then
+  reset_power
+  printf '99\n' >"$P/wakeup_count"
+  chmod 0444 "$P/wakeup_count"
+  watch_p 80
+  [[ $(suspends) -ge 1 ]] || fail "read-only wakeup_count still allows suspend"
+  chmod 0644 "$P/wakeup_count"
+fi
+echo "ok - sleepd: wakeup_count late-arms right before suspend, never when refused, and skips cleanly on write rejection"
+
+# Consecutive kernel suspend aborts (suspend_stats/fail): 3 in a row back off
+# for OMAMOBILE_SLEEPD_ABORT_BACKOFF seconds instead of retrying every 30 s,
+# and reset on display wake or any successful suspend.
+fake systemctl 'echo "systemctl $* at $(cat "$T/clock")" >>"$T/log"
+if [[ $1 == suspend ]]; then
+  echo $(( $(cat "$T/power/suspend_stats/fail") + 1 )) >"$T/power/suspend_stats/fail"
+  echo 0000:01:00.0 >"$T/power/suspend_stats/last_failed_dev"
+fi
+exit 0'
+reset_power
+watch_p 260 OMAMOBILE_SLEEPD_ABORT_BACKOFF=120
+grep -c 'suspend aborted 3 times in a row: backing off for 120 s' "$t/out" >/dev/null \
+  || fail "3 consecutive aborts log the backoff"
+mapfile -t ats < <(sed -n 's/^systemctl suspend at //p' "$t/log")
+[[ ${#ats[@]} == 4 ]] || fail "3 aborts then 120 s backoff should yield 4 attempts in 260 s (got ${#ats[@]}: ${ats[*]})"
+((ats[1] - ats[0] >= 30 && ats[2] - ats[1] >= 30)) || fail "first 2 aborts retry after 30 s (${ats[*]})"
+((ats[3] - ats[2] >= 120)) || fail "3rd abort backs off for at least 120 s (${ats[*]})"
+
+# Display wake during backoff resets the consecutive abort counter and backoff.
+reset_power
+echo 1110 >"$t/lit_at"
+echo 1116 >"$t/off_at"
+watch_p 200 OMAMOBILE_SLEEPD_ABORT_BACKOFF=600
+mapfile -t ats < <(sed -n 's/^systemctl suspend at //p' "$t/log")
+((${#ats[@]} >= 4 && ats[3] >= 1146 && ats[3] <= 1154)) \
+  || fail "display wake during 600 s backoff resets backoff and sleeps again after off_at + 30 s (${ats[*]})"
+
+# A successful suspend after 2 consecutive aborts resets the counter so a
+# subsequent single abort retries after 30 s rather than backing off for 600 s.
+fake systemctl 'echo "systemctl $* at $(cat "$T/clock")" >>"$T/log"
+if [[ $1 == suspend ]]; then
+  n=$(cat "$T/attempt")
+  n=$((n + 1))
+  echo "$n" >"$T/attempt"
+  if ((n == 3)); then
+    echo $(( $(cat "$T/power/suspend_stats/success") + 1 )) >"$T/power/suspend_stats/success"
+    echo 145 >"$T/power/pm_wakeup_irq"
+    echo $(( $(cat "$T/clock") + 600 )) >"$T/clock"
+  else
+    echo $(( $(cat "$T/power/suspend_stats/fail") + 1 )) >"$T/power/suspend_stats/fail"
+    echo usb0 >"$T/power/suspend_stats/last_failed_dev"
+  fi
+fi
+exit 0'
+reset_power
+echo 0 >"$t/attempt"
+watch_p 800 OMAMOBILE_SLEEPD_ABORT_BACKOFF=600
+mapfile -t ats < <(sed -n 's/^systemctl suspend at //p' "$t/log")
+((${#ats[@]} >= 5 && ats[4] - ats[3] >= 30 && ats[4] - ats[3] < 60)) \
+  || fail "successful suspend after 2 aborts resets consecutive abort counter (${ats[*]})"
+echo "ok - sleepd: 3 consecutive aborts back off for OMAMOBILE_SLEEPD_ABORT_BACKOFF and reset on display wake or successful suspend"
