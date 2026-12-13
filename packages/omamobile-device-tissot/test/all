@@ -30,7 +30,7 @@ OMAMOBILE_TISSOT_BLOBS=none ./install "$tmp/root" "$tmp/build"
 [[ -f $tmp/root/usr/lib/systemd/system/omamobile-mic-iomux.service ]]
 [[ -L $tmp/root/usr/lib/systemd/system/multi-user.target.wants/omamobile-mic-iomux.service ]]
 [[ -x $tmp/root/usr/bin/omamobile-sleep ]]
-[[ -L $tmp/root/usr/lib/systemd/system-sleep/omamobile ]]
+[[ -f $tmp/root/usr/lib/systemd/system-sleep/omamobile && ! -L $tmp/root/usr/lib/systemd/system-sleep/omamobile ]]
 grep -qF 'modprobe -r wcn36xx' "$tmp/root/usr/bin/omamobile-sleep" &&
   grep -qF 'modprobe wcn36xx' "$tmp/root/usr/bin/omamobile-sleep" ||
   { echo "FAIL: sleep hook: wcn36xx unload/reload around suspend" >&2; exit 1; }

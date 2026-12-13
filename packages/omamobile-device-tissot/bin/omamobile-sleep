@@ -4,12 +4,12 @@
 # omamobile-sleep): wcn36xx firmware wedges authentication after
 # s2idle resume (mainline stop/start resume path never restarts the
 # WCNSS firmware session; every auth attempt times out until reboot
-# or a driver reload). Avoid the broken resume path entirely:
-# unload wcn36xx before suspend, reload it after resume.
-# qcom_wcnss_pil stays loaded (the firmware remoteproc is not
-# restarted; only the host driver reloads, which re-opens SMD and
-# re-initialises the HAL/DXE state — the manual cure verified on
-# device 2026-12-13).
+# or a driver reload). Cure after resume instead of avoiding it:
+# reload wcn36xx on post-suspend (pre-unload broke suspend entry
+# with EINVAL on device, 2026-12-13). qcom_wcnss_pil stays loaded
+# (the firmware remoteproc is not restarted; only the host driver
+# reloads, which re-opens SMD and re-initialises the HAL/DXE state
+# — the manual cure verified on device 2026-12-13).
 #
 # Linked from /usr/lib/systemd/system-sleep/omamobile. Only
 # "systemctl suspend" (through logind) gets here; tests writing
@@ -23,33 +23,33 @@ keep=/etc/omamobile/wifi-keep-across-sleep
 run=/run/omamobile
 unloaded=$run/wcn-unloaded-for-sleep
 
-log() { echo "omamobile-sleep: $*"; }
-
-wifi_loaded() { [[ -d /sys/module/wcn36xx ]]; }
-
-wifi_unload() {
-  wifi_loaded || return 0
-  if modprobe -r wcn36xx; then
-    touch "$unloaded"
-    log "Wi-Fi (wcn36xx) unloaded for sleep"
-  else
-    log "Wi-Fi unload failed; sleeping with it loaded"
-  fi
+log() {
+  echo "omamobile-sleep: $*"
+  # systemd-sleep does not consistently journal hook stdout on this
+  # build; keep a copy for postmortem verification.
+  mkdir -p "$run" 2>/dev/null
+  echo "$(date '+%H:%M:%S') $*" >> "$run/sleep-hook.log" 2>/dev/null || true
 }
 
 wifi_reload() {
-  # Self-heal: reload if pre unloaded it, or if the module is
-  # missing entirely (e.g. an interrupted earlier resume, cf.
-  # upstream issue #1012 on rapid dark-resume cycles).
-  if [[ ! -e $unloaded && -d /sys/module/wcn36xx ]]; then
-    return 0
-  fi
+  # Post-only reload (no pre-unload): unloading wcn36xx in pre made
+  # suspend entry fail with EINVAL on device (2026-12-13), and the
+  # reload alone is the proven cure after a broken resume. Also
+  # self-heals if the module is missing entirely (e.g. an
+  # interrupted earlier resume, cf. upstream issue #1012).
   rm -f "$unloaded"
+  modprobe -r wcn36xx 2>/dev/null
+  sleep 1
   if modprobe wcn36xx; then
     log "Wi-Fi (wcn36xx) reloaded after resume"
   else
     log "Wi-Fi (wcn36xx) reload FAILED"
+    return 0
   fi
+  # NM usually re-associates on its own after the reload; nudge
+  # once in case it is sitting in a failed/backoff state.
+  sleep 2
+  nmcli device connect wlan0 >/dev/null 2>&1 || true
 }
 
 wake_reason() {
@@ -65,12 +65,9 @@ wake_reason() {
 
 case "${1:-}/${2:-}" in
   pre/suspend)
-    mkdir -p "$run"
-    if [[ -e $keep ]]; then
-      log "Wi-Fi stays up across sleep ($keep)"
-    else
-      wifi_unload
-    fi
+    # Deliberately no unload here (see wifi_reload): unloading
+    # wcn36xx pre-suspend broke suspend entry (EINVAL) on device.
+    log "Wi-Fi stays loaded across sleep; reloading after resume"
     ;;
   post/suspend)
     wifi_reload
