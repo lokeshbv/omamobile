@@ -1,0 +1,55 @@
+#!/bin/bash
+# SPDX-License-Identifier: MIT
+# Watch for the first GPU hangcheck on this boot; if it fires, arm
+# tracing (drm.debug KMS+ATOMIC + dyndbg atomic/msm paths), run an
+# RTC-timed suspend attempt, and capture suspend_stats + PM/atomic
+# journal + devcoredump inventory to /tmp/hangcapture/. One-shot:
+# exits after capture (or runs until stopped). This turns any
+# future hangcheck recurrence into a pinpointed sub-site log
+# (last_failed_dev + atomic-check lines) instead of a bare -22.
+set -u
+
+LOGDIR=/tmp/hangcapture
+mkdir -p "$LOGDIR"
+log() { echo "$(date +%H:%M:%S) hangwatch: $*"; }
+
+baseline=$(journalctl -k -b 0 --no-pager 2>/dev/null | grep -c hangcheck)
+log "watching (baseline hangcheck lines=$baseline)"
+
+while true; do
+  sleep 20
+  now=$(journalctl -k -b 0 --no-pager 2>/dev/null | grep -c hangcheck)
+  if [ "$now" -gt "$baseline" ]; then
+    ts=$(date +%Y%m%d-%H%M%S)
+    cap="$LOGDIR/capture-$ts.log"
+    {
+      echo "trigger $(date) hangcheck $baseline -> $now"
+      echo "--- kernel log context (hangcheck/gpu) ---"
+      journalctl -k -b 0 --no-pager 2>/dev/null | grep -iE "hangcheck|gpu fault|recover|Bad TX" | tail -30 | cut -c1-200
+    } >> "$cap" 2>&1
+    echo "0x14" > /sys/module/drm/parameters/debug 2>/dev/null
+    echo "file drivers/gpu/drm/drm_atomic_helper.c +p" > /sys/kernel/debug/dynamic_debug/control 2>/dev/null
+    echo "file drivers/gpu/drm/msm/msm_kms.c +p" > /sys/kernel/debug/dynamic_debug/control 2>/dev/null
+    echo "file drivers/gpu/drm/msm/msm_gpu.c +p" > /sys/kernel/debug/dynamic_debug/control 2>/dev/null
+    echo "tracing armed: drm.debug=$(cat /sys/module/drm/parameters/debug 2>/dev/null)" >> "$cap"
+    python3 /usr/local/bin/armalarm.py 60 >> "$cap" 2>&1
+    systemctl suspend >> "$cap" 2>&1
+    {
+      echo "suspend-exit=$? succ=$(cat /sys/power/suspend_stats/success) fail=$(cat /sys/power/suspend_stats/fail)"
+      echo "last_failed=[$(cat /sys/power/suspend_stats/last_failed_dev)] step=[$(cat /sys/power/suspend_stats/last_failed_step 2>/dev/null)]"
+      echo "--- PM/atomic journal since attempt ---"
+      journalctl -k --no-pager --since "-4 min" 2>/dev/null | grep -iE "genpd_prepare|not prepared|atomic.*(fail|error|mismatch)|errno|PM: suspend|device_prepare|hangcheck" | tail -25 | cut -c1-200
+      echo "--- devcoredump ---"
+      ls /sys/class/devcoredump/ 2>/dev/null
+      ls /sys/kernel/debug/msm/ 2>/dev/null
+      echo "--- hooklog ---"
+      cat /run/omamobile/sleep-hook.log 2>/dev/null
+    } >> "$cap" 2>&1
+    echo 0 > /sys/module/drm/parameters/debug 2>/dev/null
+    echo "file drivers/gpu/drm/drm_atomic_helper.c -p" > /sys/kernel/debug/dynamic_debug/control 2>/dev/null
+    echo "file drivers/gpu/drm/msm/msm_kms.c -p" > /sys/kernel/debug/dynamic_debug/control 2>/dev/null
+    echo "file drivers/gpu/drm/msm/msm_gpu.c -p" > /sys/kernel/debug/dynamic_debug/control 2>/dev/null
+    log "capture written: $cap"
+    exit 0
+  fi
+done

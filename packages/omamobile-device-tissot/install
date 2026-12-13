@@ -39,6 +39,8 @@ install -Dm644 vendor/systemd/system/omamobile-gpu-pm.service \
   "$destination/usr/lib/systemd/system/omamobile-gpu-pm.service"
 install -Dm644 vendor/systemd/system/omamobile-mic-iomux.service \
   "$destination/usr/lib/systemd/system/omamobile-mic-iomux.service"
+install -Dm644 vendor/systemd/system/omamobile-hangwatch.service \
+  "$destination/usr/lib/systemd/system/omamobile-hangwatch.service"
 install -d "$destination/usr/lib/systemd/system-sleep"
 mkdir -p "$destination/etc/systemd/system"
 # pd-mapper needs the modem (MSS) remoteproc via QRTR; mainline
@@ -103,6 +105,7 @@ for unit in \
   omamobile-charge-feedback.service \
   omamobile-gpu-pm.service \
   omamobile-mic-iomux.service \
+  omamobile-hangwatch.service \
   omamobile-usb-mode.service \
   rmtfs.service \
   pd-mapper.service \
