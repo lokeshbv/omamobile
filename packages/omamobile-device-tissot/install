@@ -40,6 +40,13 @@ install -Dm644 vendor/systemd/system/omamobile-gpu-pm.service \
 install -Dm644 vendor/systemd/system/omamobile-mic-iomux.service \
   "$destination/usr/lib/systemd/system/omamobile-mic-iomux.service"
 install -d "$destination/usr/lib/systemd/system-sleep"
+mkdir -p "$destination/etc/systemd/system"
+# pd-mapper needs the modem (MSS) remoteproc via QRTR; mainline
+# tissot has no MSS pilot (only adsp/wcnss remoteprocs run), so the
+# service can only ever exit "no pd maps available" and hit the
+# start limit every boot. Mask it for this device (the pd-mapper
+# binary package dependency stays; only the unit is masked).
+ln -sfn /dev/null "$destination/etc/systemd/system/pd-mapper.service"
 # Regular file, not a symlink: systemd-sleep skips symlinked hooks
 # on device (verified 2026-12-13: symlink hook never ran, copy did
 # not get tested further only because suspend entry then failed in
