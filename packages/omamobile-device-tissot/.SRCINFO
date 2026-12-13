@@ -1,0 +1,23 @@
+pkgbase = omamobile-device-tissot
+	pkgdesc = Omamobile support for the Xiaomi Mi A1 (tissot): storage guard, USB networking, Qualcomm services, and offline firmware bundling
+	pkgver = 0.1.8
+	pkgrel = 1
+	url = https://github.com/derekross/omamobile
+	install = omamobile-device-tissot.install
+	arch = aarch64
+	license = MIT
+	makedepends = gcc
+	depends = bash
+	depends = systemd
+	depends = omamobile-keyring
+	depends = rmtfs
+	depends = pd-mapper
+	depends = tqftpserv
+	depends = alsa-utils
+	depends = alsa-ucm-conf
+	provides = omamobile-device
+	conflicts = omamobile-device
+	backup = etc/pacman.d/omamobile-mirrorlist
+	backup = etc/NetworkManager/conf.d/zz-omamobile-wifi-powersave.conf
+
+pkgname = omamobile-device-tissot

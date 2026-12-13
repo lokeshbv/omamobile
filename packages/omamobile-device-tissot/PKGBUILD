@@ -24,5 +24,11 @@ check() {
 }
 
 package() {
-  "$startdir/install" "$pkgdir" "$srcdir/build"
+  # Real package builds must fail loudly without the modem/vendor
+  # firmware blobs: the install script's auto mode silently skips
+  # firmware staging, and the resulting firmware-less package
+  # deletes the firmware on upgrade (learned on device 2026-12-13:
+  # wcnss/zap/adsp firmware gone after a phone-side makepkg build).
+  # Tests invoke ./install directly (auto = skip), unaffected.
+  OMAMOBILE_TISSOT_BLOBS=require "$startdir/install" "$pkgdir" "$srcdir/build"
 }
