@@ -34,7 +34,7 @@ done
 
 get() {
   [[ -n $battery_dir ]] || { printf '{"available":false}\n'; return; }
-  local out='{"available":true' v
+  local out='{"available":true' v voltage_uv='' current_ua=''
   if [[ -r $battery_dir/capacity ]]; then
     v=$(read_trim "$battery_dir/capacity")
     if [[ $v =~ ^[0-9]{1,3}$ ]] && (( 10#$v <= 100 )); then out+=",\"percent\":$((10#$v))"; fi
@@ -46,9 +46,30 @@ get() {
   if [[ -r $battery_dir/voltage_now ]]; then
     v=$(read_trim "$battery_dir/voltage_now")
     if [[ $v =~ ^[0-9]+$ ]]; then
-      local mv=$((10#$v / 1000))
+      voltage_uv=$((10#$v))
+      local mv=$((voltage_uv / 1000))
       out+=$(printf ',"voltage_v":%d.%03d' $((mv / 1000)) $((mv % 1000)))
     fi
+  fi
+  if [[ -r $battery_dir/current_now ]]; then
+    v=$(read_trim "$battery_dir/current_now")
+    if [[ $v =~ ^-?[0-9]+$ ]]; then
+      current_ua=$v
+      local csign='' ca=${v#-}
+      [[ $v == -* ]] && csign='-'
+      out+=$(printf ',"current_ma":%s%s' "$csign" $((10#$ca / 1000)))
+    fi
+  fi
+  # Power is current x voltage (microamp x microvolt = picowatt); left out unless both were read.
+  if [[ -n $voltage_uv && -n $current_ua ]]; then
+    local pw=$((current_ua * voltage_uv)) sign='' apw
+    [[ $pw == -* ]] && sign='-'
+    apw=$((pw < 0 ? -pw : pw))
+    out+=$(printf ',"power_w":%s%d.%03d' "$sign" $((apw / 1000000000000)) $(((apw / 1000000000) % 1000)))
+  fi
+  if [[ -r $battery_dir/charge_full_design ]]; then
+    v=$(read_trim "$battery_dir/charge_full_design")
+    if [[ $v =~ ^[0-9]+$ ]]; then out+=$(printf ',"design_mah":%s' $((10#$v / 1000))); fi
   fi
   if [[ -r $battery_dir/temp ]]; then
     v=$(read_trim "$battery_dir/temp")

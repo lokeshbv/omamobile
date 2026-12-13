@@ -8,6 +8,10 @@
     <file>SshPage.qml</file>
     <file>UsbPage.qml</file>
     <file>LockPage.qml</file>
+    <file>SoundPage.qml</file>
+    <file>LedPage.qml</file>
+    <file>icons/sound.svg</file>
+    <file>icons/led.svg</file>
     <file>icons/lock.svg</file>
     <file>WifiPage.qml</file>
     <file>BluetoothPage.qml</file>

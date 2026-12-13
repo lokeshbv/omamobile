@@ -26,6 +26,13 @@ echo 42 > "$bat/capacity"; echo Discharging > "$bat/status"
 echo 3900000 > "$bat/voltage_now"; echo 250 > "$bat/temp"
 eq "$(run get)" '{"available":true,"percent":42,"status":"Discharging","voltage_v":3.900,"temp_c":25.0}'
 
+# current, computed power (current x voltage) and design capacity join when the supply reports them
+echo -500000 > "$bat/current_now"; echo 3080000 > "$bat/charge_full_design"
+eq "$(run get)" '{"available":true,"percent":42,"status":"Discharging","voltage_v":3.900,"current_ma":-500,"power_w":-1.950,"design_mah":3080,"temp_c":25.0}'
+echo 1500000 > "$bat/current_now"
+eq "$(run get)" '{"available":true,"percent":42,"status":"Discharging","voltage_v":3.900,"current_ma":1500,"power_w":5.850,"design_mah":3080,"temp_c":25.0}'
+rm "$bat/current_now" "$bat/charge_full_design"
+
 # the first Battery supply wins over a later one
 other=$root/sys/class/power_supply/zz-battery
 mkdir -p "$other"; echo Battery > "$other/type"; echo 99 > "$other/capacity"

@@ -12,6 +12,9 @@ ColumnLayout {
     property string batteryStatus: ""
     property var voltageV: undefined
     property var tempC: undefined
+    property var currentMa: undefined
+    property var powerW: undefined
+    property var designMah: undefined
     property string status: qsTr("Reading the battery...")
     property string errorText: ""
     property bool busy: true
@@ -27,6 +30,8 @@ ColumnLayout {
         if (batteryStatus !== "") parts.push(batteryStatus)
         if (voltageV !== undefined) parts.push(Number(voltageV).toFixed(3) + " V")
         if (tempC !== undefined) parts.push(Number(tempC).toFixed(1) + " °C")
+        if (powerW !== undefined) parts.push(Number(powerW).toFixed(2) + " W")
+        if (currentMa !== undefined) parts.push(Number(currentMa) + " mA")
         return parts.join(" — ")
     }
     function refreshStatus() {
@@ -54,6 +59,9 @@ ColumnLayout {
         batteryStatus = batteryAvailable && r.status !== undefined ? String(r.status) : ""
         voltageV = batteryAvailable ? r.voltage_v : undefined
         tempC = batteryAvailable ? r.temp_c : undefined
+        currentMa = batteryAvailable ? r.current_ma : undefined
+        powerW = batteryAvailable ? r.power_w : undefined
+        designMah = batteryAvailable ? r.design_mah : undefined
         refreshStatus()
     }
     Connections { target: actions; function onFinished(tool, r, id) { if (tool === "charge" && id === page.reqId) page.apply(r); else if (tool === "battery" && id === page.batteryReqId) page.applyBattery(r) } }
@@ -62,6 +70,11 @@ ColumnLayout {
         visible: page.batteryAvailable
         text: page.batteryText()
         font.weight: Font.DemiBold; color: backend.foreground; Layout.fillWidth: true; wrapMode: Text.Wrap
+    }
+    SettingsLabel {
+        visible: page.batteryAvailable && page.designMah !== undefined
+        text: qsTr("Design capacity: %1 mAh").arg(Math.round(Number(page.designMah)))
+        color: backend.muted; font.pixelSize: SettingsStyle.fontPx(13); Layout.fillWidth: true
     }
     SettingsLabel {
         visible: page.available

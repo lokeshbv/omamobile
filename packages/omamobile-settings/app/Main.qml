@@ -24,7 +24,7 @@ ApplicationWindow {
         if (backend.searching) search.clear()
         backend.back()
     }
-    readonly property var customPages: ({ display: "DisplayPage.qml", wifi: "WifiPage.qml", bluetooth: "BluetoothPage.qml", battery: "BatteryPage.qml", ssh: "SshPage.qml", usb: "UsbPage.qml", lock: "LockPage.qml" })
+    readonly property var customPages: ({ display: "DisplayPage.qml", wifi: "WifiPage.qml", bluetooth: "BluetoothPage.qml", battery: "BatteryPage.qml", ssh: "SshPage.qml", usb: "UsbPage.qml", lock: "LockPage.qml", sound: "SoundPage.qml", led: "LedPage.qml" })
     readonly property string customSource: backend.searching ? "" : (customPages[backend.page] || "")
     readonly property bool showingAbout: backend.page === "about" && !backend.searching
     Connections {

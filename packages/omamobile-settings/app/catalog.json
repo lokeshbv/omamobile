@@ -33,6 +33,14 @@
         "page": "battery"
       },
       {
+        "id": "sound",
+        "title": "Sound",
+        "detail": "Volume, microphone and per-app levels",
+        "icon": "sound",
+        "page": "sound",
+        "requires": "sound"
+      },
+      {
         "id": "usb",
         "title": "USB",
         "detail": "Use USB for — charging, networking, tethering",
@@ -55,6 +63,14 @@
         "icon": "lock",
         "page": "lock",
         "requires": "lock"
+      },
+      {
+        "id": "led",
+        "title": "Notification light",
+        "detail": "Indicator LED brightness",
+        "icon": "led",
+        "page": "led",
+        "requires": "led"
       },
       {
         "id": "about",
@@ -95,6 +111,14 @@
   },
   "lock": {
     "title": "Lock screen",
+    "rows": []
+  },
+  "sound": {
+    "title": "Sound",
+    "rows": []
+  },
+  "led": {
+    "title": "Notification light",
     "rows": []
   }
 }

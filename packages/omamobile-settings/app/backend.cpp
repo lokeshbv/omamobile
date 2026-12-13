@@ -31,7 +31,7 @@ Backend::Backend(QObject *parent) : QObject(parent) {
     });
     reloadTheme();
     rebuild();
-    QTimer::singleShot(0, this, [this] { probe("charge"); probe("battery"); probe("ssh"); probe("wifi"); probe("bluetooth"); probe("usb"); probe("lock"); });
+    QTimer::singleShot(0, this, [this] { probe("charge"); probe("battery"); probe("ssh"); probe("wifi"); probe("bluetooth"); probe("usb"); probe("lock"); probe("sound"); probe("led"); });
 }
 void Backend::probe(const QString &tool) {
     // The same fixed-argument call the page makes (actionrunner.cpp): bash, no startup file, one `get`.
