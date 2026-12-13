@@ -741,7 +741,16 @@ Item {
     // the window and the scrim is at opacity 0, so nothing is drawn and,
     // with nothing changing, Qt renders no frames; the window takes no
     // touch (an empty input region) and no keyboard.
-    visible: true
+    //
+    // Unmapped while it is closed and nothing moves it, though: a mapped
+    // full-screen transparent Top layer is one more full-output layer the
+    // compositor blends on every repaint, and with a software renderer
+    // (llvmpipe on a 1344x2992 panel, about 330 ms a frame) that alone kept
+    // an idle home screen near 90 % CPU. It maps again as soon as a finger
+    // lands on the home screen (warm, gesturePrepare), before the swipe
+    // moves it, so the first frames still come before the slide.
+    readonly property bool needed: root.opened || root.progress > 0 || root.fingerOnDrawer || root.warm || settle.running
+    visible: needed
     mask: Region { item: root.opened ? sheet : null }
     anchors { top: true; bottom: true; left: true; right: true }
     // Normal: fit between the bar and the on-screen keyboard, like Android's

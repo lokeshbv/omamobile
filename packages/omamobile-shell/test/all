@@ -266,12 +266,12 @@ PY3
 grep -c 'readonly property int dockInset:' plugins/omamobile.home/Home.qml >/dev/null || fail "the home screen keeps the dock's height free"
 grep -c 'swipe.drawer.gesturePrepare()' plugins/omamobile.home/DrawerSwipe.qml >/dev/null || fail "a press on the home screen wakes the drawer"
 grep -c 'if (!same) apps = entries' "$l" >/dev/null || fail "an unchanged app list keeps the grid's model"
-python3 - "$l" <<'PY2' || fail "the drawer's window stays mapped"
+python3 - "$l" <<'PY2' || fail "the drawer's window unmaps while closed and idle"
 import sys
 src = open(sys.argv[1]).read()
 i = src.index('WlrLayershell.namespace: "omamobile-launcher"')
 w = src[src.rindex("PanelWindow {", 0, i):i]
-assert "\n    visible: true\n" in w, w
+assert "\n    visible: needed\n" in w, w
 PY2
 grep -cE '^\s*scale:' plugins/omamobile.home/Home.qml >/dev/null && fail "the home screen doesn't scale under the drawer"
 grep -c 'objectName: "collapse"' "$l" >/dev/null && fail "the drawer's chevron is gone"
@@ -790,7 +790,7 @@ grep -c 'if ("shown" in item) item.shown = Qt.binding(function() { return cell.s
 grep -c 'readonly property bool homeShown: HomeModel.homeShown(owlPanelOff, appOnScreen, coveringLayers)' "$home" >/dev/null || fail "the home screen knows when it is covered"
 grep -c 'root.coveringLayers = HomeModel.layersAfter(root.coveringLayers, event.name, event.data)' "$home" >/dev/null || fail "the drawer and recent apps cover the home screen"
 grep -c 'readonly property bool pagesMoving: !!pager && pager.swiping' "$home" >/dev/null || fail "neighbour pages show while swiping"
-grep -c 'Owl.OwlScheduler { id: owlSchedulerObject; paused: root.owlPaused }' "$home" >/dev/null || fail "the OWL clock pauses with the home screen"
+grep -c 'Owl.OwlScheduler { id: owlSchedulerObject; paused: root.owlPaused; stopped: root.owlPanelOff }' "$home" >/dev/null || fail "the OWL clock pauses with the home screen"
 if grep -nE 'Math\.abs\(found\.page - currentPage\) <= 1' "$home"; then fail "a neighbour page's widgets stop while it isn't swiped to"; fi
 grep -c 'active: owlCell.running && owlCell.shown' plugins/omamobile.home/OwlCell.qml >/dev/null || fail "an OWL widget runs only while shown"
 grep -c 'owlCell.home.owlScheduler.touched()' plugins/omamobile.home/OwlCell.qml >/dev/null || fail "a touch raises the frame rate"

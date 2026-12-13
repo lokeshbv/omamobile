@@ -631,6 +631,7 @@ Item {
   // The app drawer covers it once fully open (its surface is always mapped,
   // so it has no openlayer event to go by; drawerProgress below).
   readonly property bool homeShown: HomeModel.homeShown(owlPanelOff, appOnScreen, coveringLayers) && drawerProgress < 1
+  onHomeShownChanged: if (homeShown) refreshWallpaper()
   readonly property bool owlPaused: !homeShown
   // The app drawer (omamobile.launcher's root, through its DrawerLink.js,
   // which DrawerLinkClient.qml beside it imports), for the swipe up and for
@@ -709,6 +710,22 @@ Item {
     return !!found && pageShown(found.page)
   }
 
+  property string wallpaperPath: wallpaperLink
+  readonly property string wallpaperLink: (Quickshell.env("XDG_STATE_HOME") || (Quickshell.env("HOME") + "/.local/state")) + "/omarchy/current/background"
+  function refreshWallpaper() { if (!wallpaperProc.running) wallpaperProc.running = true }
+  Process {
+    id: wallpaperProc
+    command: ["readlink", "-f", root.wallpaperLink]
+    running: true
+    stdout: StdioCollector {
+      waitForEnd: true
+      onStreamFinished: {
+        var resolved = String(text || "").trim()
+        root.wallpaperPath = /\.(mp4|webm|mkv|mov|avi|m4v|gif)$/i.test(resolved) ? "" : resolved
+      }
+    }
+  }
+
   // The palette OWL names resolve to: the Omarchy theme, with the names that
   // must read on our card taken from the shell (plan §4.1).
   property var owlThemeColors: ({})
@@ -717,7 +734,10 @@ Item {
     watchChanges: true
     printErrors: false
     onFileChanged: reload()
-    onLoaded: root.owlThemeColors = OwlPhone.parseColorsToml(text())
+    onLoaded: {
+      root.owlThemeColors = OwlPhone.parseColorsToml(text())
+      root.refreshWallpaper()
+    }
   }
   function argbOf(c) {
     return ((Math.round(c.a * 255) << 24) | (Math.round(c.r * 255) << 16) | (Math.round(c.g * 255) << 8) | Math.round(c.b * 255)) >>> 0
@@ -739,7 +759,8 @@ Item {
   // Not readonly: the offscreen renders (test/home-render.qml) put a host
   // that answers from fixtures in its place, so no widget runs a command.
   property var owlHost: owlHostObject
-  Owl.OwlScheduler { id: owlSchedulerObject; paused: root.owlPaused }
+  // Off panel: no clock at all (OwlScheduler.stopped); covered: slowed.
+  Owl.OwlScheduler { id: owlSchedulerObject; paused: root.owlPaused; stopped: root.owlPanelOff }
   readonly property var owlScheduler: owlSchedulerObject
 
   // ---------- the Store tab (omamobile-owl-widgets, plan §5.1)
@@ -1188,7 +1209,11 @@ Item {
     anchors { top: true; bottom: true; left: true; right: true }
     // Normal: between the bar and the dock, which reserve their space.
     exclusionMode: ExclusionMode.Normal
-    color: "transparent"
+    // Under QT_QUICK_BACKEND=software, a full-output PanelWindow created with
+    // alpha < 1 allocates an ARGB32 Wayland SHM buffer and triggers a ~4.5 Hz
+    // repaint loop; keep the surface opaque from creation and draw the still
+    // wallpaper directly behind the home items.
+    color: Qt.rgba(Commons.Color.background.r, Commons.Color.background.g, Commons.Color.background.b, 1)
     WlrLayershell.namespace: "omamobile-home"
     // Bottom: above the wallpaper, below every window.
     WlrLayershell.layer: WlrLayer.Bottom
@@ -1201,6 +1226,21 @@ Item {
     // the Pixel 7 Pro); coming back from an app re-mapped the dock and hid
     // it. Nothing here draws or takes touches below dockInset anyway.
     mask: Region { item: touchArea }
+
+    Image {
+      id: homeWallpaper
+      x: 0
+      y: surface.screen && surface.screen.height ? -(surface.screen.height - surface.height) : 0
+      width: parent.width
+      height: surface.screen && surface.screen.height ? surface.screen.height : parent.height
+      fillMode: Image.PreserveAspectCrop
+      asynchronous: true
+      cache: false
+      sourceSize.width: width > 0 && surface.screen && surface.screen.devicePixelRatio ? Math.ceil(width * surface.screen.devicePixelRatio) : 0
+      sourceSize.height: height > 0 && surface.screen && surface.screen.devicePixelRatio ? Math.ceil(height * surface.screen.devicePixelRatio) : 0
+      source: root.wallpaperPath ? ("file://" + root.wallpaperPath) : ""
+      z: -1
+    }
 
     Item {
       id: touchArea
