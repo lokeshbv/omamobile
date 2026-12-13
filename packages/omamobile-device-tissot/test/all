@@ -31,6 +31,7 @@ OMAMOBILE_TISSOT_BLOBS=none ./install "$tmp/root" "$tmp/build"
 [[ -L $tmp/root/usr/lib/systemd/system/multi-user.target.wants/omamobile-mic-iomux.service ]]
 [[ -x $tmp/root/usr/bin/omamobile-sleep ]]
 [[ -f $tmp/root/usr/lib/systemd/system-sleep/omamobile && ! -L $tmp/root/usr/lib/systemd/system-sleep/omamobile ]]
+[[ -L $tmp/root/etc/systemd/system/pd-mapper.service && $(readlink "$tmp/root/etc/systemd/system/pd-mapper.service") == /dev/null ]]
 grep -qF 'modprobe -r wcn36xx' "$tmp/root/usr/bin/omamobile-sleep" &&
   grep -qF 'modprobe wcn36xx' "$tmp/root/usr/bin/omamobile-sleep" ||
   { echo "FAIL: sleep hook: wcn36xx unload/reload around suspend" >&2; exit 1; }
