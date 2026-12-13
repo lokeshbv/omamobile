@@ -1,0 +1,13 @@
+# SPDX-License-Identifier: MIT
+[Unit]
+Description=Hangcheck watcher: capture suspend failure diagnostics on first GPU hangcheck (tissot)
+After=sysinit.target
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/omamobile-hangwatch
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
