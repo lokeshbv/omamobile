@@ -16,10 +16,10 @@ void ActionRunner::post(const QString &tool, const QVariantMap &result, int id) 
 
 int ActionRunner::run(const QString &tool, const QStringList &args) {
     static const QRegularExpression word("\\A[a-z0-9][a-z0-9-]{0,15}\\z");
-    static const QStringList tools = {"display", "charge", "battery", "ssh", "wifi", "bluetooth", "usb", "lock"};
+    static const QStringList tools = {"display", "charge", "battery", "ssh", "wifi", "bluetooth", "usb", "lock", "sound", "led"};
     const int id = ++m_next;
     auto fail = [this, &tool, id](const QString &why) { post(tool, {{"error", why}}, id); return id; };
-    if (!tools.contains(tool) || args.size() > 3) return fail("unknown action");
+    if (!tools.contains(tool) || args.size() > 4) return fail("unknown action");
     for (const auto &a : args) if (!word.match(a).hasMatch()) return fail("bad argument");
     auto *p = new QProcess(this);
     // bash would run a startup file named by these

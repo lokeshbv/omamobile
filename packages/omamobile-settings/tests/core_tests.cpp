@@ -28,6 +28,8 @@ private slots:
         const QMap<QString, QByteArray> bluetoothAnswers{{"on", R"({"available":true,"powered":true,"discovering":false,"devices":[{"token":"d0","name":"Headphones","paired":true,"connected":true},{"token":"d1","name":"Keyboard","paired":false,"connected":false}]})"}, {"off", R"({"available":false,"powered":false,"discovering":false,"devices":[]})"}};
         const QMap<QString, QByteArray> usbAnswers{{"on", R"({"available":true,"mode":"ncm-acm","connected":true,"udc_state":"configured","adbd":false})"}, {"off", R"({"available":false,"mode":"","connected":false,"udc_state":"","adbd":false})"}};
         const QMap<QString, QByteArray> lockAnswers{{"on", R"({"available":true,"swipe_up":false})"}, {"off", R"({"available":false,"swipe_up":false})"}};
+        const QMap<QString, QByteArray> soundAnswers{{"on", R"({"available":true,"volume":25,"muted":false,"mic_volume":100,"sink":"stub-sink","apps":[]})"}, {"off", R"({"available":false})"}};
+        const QMap<QString, QByteArray> ledAnswers{{"on", R"({"available":true,"brightness":0,"max":255})"}, {"off", R"({"available":false})"}};
         for (auto it = answers.begin(); it != answers.end(); ++it) {
             QVERIFY(QDir(m_stubs.path()).mkpath(it.key()));
             QFile f(stubs(it.key()) + "/charge.sh");
@@ -51,13 +53,19 @@ private slots:
             QFile l(stubs(it.key()) + "/lock.sh");
             QVERIFY(l.open(QIODevice::WriteOnly));
             l.write("printf '%s\\n' '" + lockAnswers[it.key()] + "'\n");
+            QFile snd(stubs(it.key()) + "/sound.sh");
+            QVERIFY(snd.open(QIODevice::WriteOnly));
+            snd.write("printf '%s\\n' '" + soundAnswers[it.key()] + "'\n");
+            QFile led(stubs(it.key()) + "/led.sh");
+            QVERIFY(led.open(QIODevice::WriteOnly));
+            led.write("printf '%s\\n' '" + ledAnswers[it.key()] + "'\n");
         }
     }
     void probeShowsConditionalRowsOnlyWhenTheirBackendsSayAvailable() {
         Backend on;
         on.setBackendDir(stubs("on"));
         QCOMPARE(on.rows().size(), 3); // Display, Battery (always listed) and About, before the probes answer
-        QTRY_COMPARE(on.rows().size(), 8); // Display, Wi-Fi, Bluetooth, Battery, SSH access, USB, Lock screen and About
+        QTRY_COMPARE(on.rows().size(), 10); // Display, Wi-Fi, Bluetooth, Battery, SSH access, Sound, USB, Lock screen, Notification light and About
         Backend off;
         off.setBackendDir(stubs("off"));
         off.setToolAvailable("battery", true);
@@ -122,7 +130,10 @@ private slots:
         const int usbMode = runner.run("usb", {"set", "mode", "ncm-acm"});
         const int lock = runner.run("lock", {"get"});
         const int lockSwipe = runner.run("lock", {"set", "swipe", "on"});
-        QTRY_COMPARE(done.count(), 13);
+        const int sound = runner.run("sound", {"get"});
+        const int soundApp = runner.run("sound", {"set", "app-volume", "7", "33"});
+        const int led = runner.run("led", {"get"});
+        QTRY_COMPARE(done.count(), 16);
         QMap<int, QString> errors;
         QMap<int, QVariantMap> answers;
         for (const auto &call : done) {
@@ -153,6 +164,12 @@ private slots:
         QCOMPARE(answers[lock].value("available"), QVariant(false));
         QCOMPARE(errors[lockSwipe], QString());
         QCOMPARE(answers[lockSwipe].value("swipe_up"), QVariant(false));
+        QCOMPARE(errors[sound], QString());
+        QCOMPARE(answers[sound].value("available"), QVariant(false));
+        // the four-argument per-app volume call crosses the runner
+        QCOMPARE(errors[soundApp], QString());
+        QCOMPARE(errors[led], QString());
+        QCOMPARE(answers[led].value("available"), QVariant(false));
     }
     void batteryPageLoadsAndShowsTheBackendAnswer_data() {
         QTest::addColumn<QString>("stub");
