@@ -16,16 +16,46 @@ of RAM test images below are unrelated to the persistent images.
 
 | Date and time | Target | Image | Image SHA-256 | Exact command | Serial pinned | Readback |
 | --- | --- | --- | --- | --- | --- | --- |
-| 2026-12-11, time unknown | `userdata` | sparse `userdata.img` | Unknown | Unknown (manual fastboot) | Unknown | Unknown |
-| 2026-12-11, time unknown | `boot_b` | `boot_b-lk2nd.img` | Unknown | Unknown (manual fastboot) | Unknown | Unknown |
-| 2026-12-11, time unknown | A/B slot metadata | None | N/A | Only `--set-active=b` retained | Unknown | Unknown |
+| 2026-12-11, time unknown | `boot_b` | `boot_b-lk2nd.img` | Unknown | `fastboot -s <serial> flash boot_b out/tissot/persistent/boot_b-lk2nd.img` | Yes | `Writing 'boot_b' OKAY [0.313s]`, 2.025s total |
+| 2026-12-11, time unknown | `userdata` | sparse `userdata.img` | Unknown | `fastboot -s <serial> flash userdata out/tissot/persistent/userdata.img` | Yes | 18/18 chunks OKAY, 549.050s total |
+| 2026-12-11, time unknown | A/B slot metadata | None | N/A | `fastboot -s <serial> --set-active=b` | Yes | `Setting current slot to 'b' OKAY [0.010s]` |
+| 2026-12-12 06:28 | `userdata` | sparse `userdata.img` | Unknown | same sparse flash (retry) | Yes | 18 chunks sent; final write line not retained |
+| 2026-12-12 06:46 | `userdata` | sparse `userdata.img` | Unknown | same sparse flash | Yes | 18/18 OKAY, 566.882s total |
+| 2026-12-12 13:30 | `userdata` | sparse `userdata.img` | Unknown | same sparse flash | Yes | 18/18 OKAY, 580.920s total |
+| 2026-12-12 to 12-14 | `boot_b` | `boot_b-lk2nd-v*.img` after size fixes | Unknown | `fastboot flash boot_b ...` | Unknown | Unknown |
 
-**Backup gate unresolved.** The repository records a verified copy of
-firmware files from `modem_a`. There is no result here establishing which
-of `modemst1`, `modemst2`, `fsg`, `persist`, `boot_a`, `boot_b` and the
-partition table were backed up, or whether `sha256sum -c` passed for
-them. An earlier RAM reboot returned to a third-party Android 17 build on
-slot A. Its suitability for recovery after replacing `userdata` is unresolved.
+No `fastboot erase` ran, and the records show no write to slot A, the
+radio/NV partitions, `persist` or the bootloader.
+
+**Backup gate unresolved.** `boot_b` was read back before the writes
+(`boot_b-backup-orig.img`, 2026-12-12 04:15, with `-v2`, `-v5` and `-m1`
+copies). The repository records a verified copy of firmware files from
+`modem_a`. There is no retained result here establishing which of
+`modemst1`, `modemst2`, `fsg`, `persist`, `boot_a` and the partition table
+were backed up, or whether `sha256sum -c` passed for them: "not retained"
+rather than "not taken", since an off-device backup may exist elsewhere
+and only the owner can confirm it. An earlier RAM reboot returned to a
+third-party Android 17 build on slot A. Its suitability for recovery
+after replacing `userdata` is unresolved.
+
+The partition list captured on slot A (2026-12-11 00:07, before the
+writes) has no `p52`: it ends at `vendor_b` (p51). What created `p52` is
+not in the retained record, so it counts as a possible table write
+outside `boot_b` and `userdata` until the owner or a fresh GPT read
+settles it.
+
+**Boot history.** Before any write, every boot was a RAM boot: `adb reboot
+bootloader`, then `fastboot boot lk2nd-msm8953.img` (Volume Down held so
+lk2nd stays in its fastboot), then `fastboot boot out/tissot/boot.img`.
+`current-slot` read `a`. In lk2nd's `getvar all` both slots read
+`slot-active:*:No`, `slot-unbootable:*:Yes` and `slot-retry-count:*:0`, and
+`current-slot` read `INVALID`; that is lk2nd's view, not the aboot one.
+Before the Slot B writes, aboot's `current-slot` already read `b`, and both
+`slot-successful:a` and `slot-successful:b` were empty. After the writes
+`--set-active=b` was issued, and the first standalone Slot B boot came from
+lk2nd's extlinux on `boot_b` with the Arch root on `userdata`. `boot_b`
+held the previous Android installation's slot B boot image before it was
+overwritten (see the `boot_b` backups above).
 
 **Partition views.** The first map conflated two different observations.
 Linux reported a 64 MiB `boot_b` and a single zeroed 512-byte sector at
